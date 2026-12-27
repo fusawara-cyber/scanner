@@ -6,8 +6,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 /* ---------- settings ---------- */
 const maxPx = () => S.light ? Math.min(+S.max, 2400) : +S.max, readPx = () => S.light ? 2000 : 2500;
-const S = { mode: 'book', turn: true, sens: 6, wait: 8, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 50, crisp: 50, blank: '0.04', max: '3400', lang: 'jpn', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
+const S = { mode: 'book', turn: true, sens: 6, wait: 8, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'jpn', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
 try { Object.assign(S, JSON.parse(localStorage.scanSettings || '{}')); } catch {}
+// The old starting strength wiped faint handwriting: move those who never changed it.
+if (!S.look) { S.look = 1; if (+S.bleed === 50) S.bleed = 30; }
 const saveS = () => { try { localStorage.scanSettings = JSON.stringify(S); } catch {} };
 const MODES = { book: ['本・見開き', '<path d="M24 8C18 3 9 3 3 5v20c6-2 15-2 21 3 6-5 15-5 21-3V5c-6-2-15-2-21 3v20"/>'], doc: ['書類・両面', '<path d="M14 2h14l7 7v20H14zM28 2v7h7M19 15h11M19 21h11"/>'], multi: ['レシート・名刺', '<path d="M4 5h13v22l-3-2-3 2-4-2-3 2zM24 5h20v10H24zM24 19h20v9H24zM8 11h5M8 16h5"/>'] };
 const TOG = [['skip', '白紙スキップ', '何も印刷されていない面を外します（あとで戻せます）'], ['split', '見開き自動分割', '左右のページを1枚ずつに。「本・見開き」で働きます'], ['dewarp', '湾曲補正', '本の中央の歪みと、行のうねりを平らにします'], ['finger', '指の自動消去', '端から写り込んだ指を紙の色で埋めます'], ['crop', '余白の背景を切り取る', '机や台を外し、台形の歪みも直します'], ['deskew', '斜行補正', '傾いた文字の並びを水平に戻します'], ['orient', '向き自動補正', '上下逆さまや横向きの原稿を、文字を読んで正しい向きにします']];
@@ -69,7 +71,7 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=3'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 async function decode(blob, max, min = 0) { let b; try { b = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { throw new Error('この画像形式は開けませんでした'); } const m = Math.max(b.width, b.height), k = m < min ? min / m : Math.min(1, max / m), c = canvasOf(Math.round(b.width * k), Math.round(b.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height); b.close(); return c; }
 const jpeg = (c, q = .9) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
@@ -152,7 +154,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=3'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
