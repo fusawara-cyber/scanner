@@ -5,8 +5,8 @@ let step = ''; const say = (t, bad) => { $('status').textContent = t + step; $('
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 /* ---------- settings ---------- */
-const maxPx = () => S.light ? Math.min(+S.max, 2400) : +S.max, readPx = () => S.light ? 2000 : 2500;
-const S = { mode: 'book', turn: true, sens: 6, wait: 8, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
+const maxPx = () => S.light ? Math.min(+S.max, 3000) : +S.max, readPx = () => S.light ? 2000 : 2500;
+const S = { mode: 'book', turn: true, sens: 6, wait: 8, open: true, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
 try { Object.assign(S, JSON.parse(localStorage.scanSettings || '{}')); } catch {}
 // The old starting strength wiped faint handwriting: move those who never changed it.
 if (!S.look) { S.look = 1; if (+S.bleed === 50) S.bleed = 30; }
@@ -73,19 +73,19 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js?v=4'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=5'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 async function decode(blob, max, min = 0) { let b; try { b = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { throw new Error('この画像形式は開けませんでした'); } const m = Math.max(b.width, b.height), k = m < min ? min / m : Math.min(1, max / m), c = canvasOf(Math.round(b.width * k), Math.round(b.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height); b.close(); return c; }
 const jpeg = (c, q = .9) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
 async function sheet(c) { const k = 150 / Math.max(c.width, c.height), t = canvasOf(Math.max(1, c.width * k), Math.max(1, c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return { blob: await jpeg(c), thumb: await jpeg(t, .8), w: c.width, h: c.height }; }
 function rotated(c, d) { const s = d % 180, o = canvasOf(s ? c.height : c.width, s ? c.width : c.height), g = o.getContext('2d'); g.translate(o.width / 2, o.height / 2); g.rotate(d * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); return o; }
-async function turn(p, d) { mark(); const c = rotated(await decode(p.blob, 1e5), d); Object.assign(p, await sheet(c), { ocr: null, nums: null, tried: false }); draw(); persist(); enqueue(() => readNew(p)); }
+async function turn(p, d) { mark(); const c = rotated(await decode(p.blob, 1e5), d); Object.assign(p, await sheet(c), { ocr: null, nums: null, looked: false, tried: false }); draw(); persist(); enqueue(() => readNew(p)); }
 const job = (c, more) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height), id = ++seq; return new Promise((a, b) => { waits.set(id, [a, b]); iw.postMessage({ id, w: c.width, h: c.height, buf: d.data.buffer, ...more }, [d.data.buffer]); }); };
 async function correct(c, mode, q, rtl) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
   const opt = { split: S.split && mode === 'book', dewarp: S.dewarp && mode === 'book', multi: mode === 'multi', finger: S.finger, crop: S.crop || mode === 'multi', deskew: S.deskew, rtl: S.rtl === '' ? !!rtl : +S.rtl === 1, color: S.color, bleed: +S.bleed, crisp: +S.crisp, quad: q?.map(([x, y]) => [x * c.width, y * c.height]) };
   const r = await job(c, { opt }), out = [];
-  for (const p of r) { const o = canvasOf(p.w, p.h); o.getContext('2d').putImageData(new ImageData(p.d, p.w, p.h), 0, 0); out.push({ c: o, ink: p.ink, notes: p.notes }); } return out;
+  for (const p of r) { const o = canvasOf(p.w, p.h); o.getContext('2d').putImageData(new ImageData(p.d, p.w, p.h), 0, 0); out.push({ c: o, ink: p.ink, notes: p.notes, nums: p.nums }); } return out;
 }
 let queue = Promise.resolve(), depth = 0;
 function enqueue(f) { depth++; $('busy').hidden = false; const r = queue.then(f).catch(e => { console.error(e); say(e.message || '処理できませんでした', true); }).finally(() => { if (!--depth) { $('busy').hidden = true; if (!$('status').className) say(summary()); setTimeout(readNext); } }); queue = r; return r; }
@@ -104,8 +104,8 @@ async function build(src, blob, mode, meta) {
   } catch (e) { say(e.message, true); } }
   const lang = way?.code || (S.lang === 'auto' ? lastWay?.code || 'jpn' : S.lang); say('補正中'); const parts = await correct(whole, mode, null, lang === 'jpn_vert'), res = [];
   for (const [i, q] of parts.entries()) {
-    let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, lang, turn: way?.deg || 0, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
-    p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); if (way?.deg) notes.unshift('向き ' + way.deg + '°補正'); if (S.orient && !p.off && !way) { try { const d = await OCR.upright(c, lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; } } catch (e) { say(e.message, true); } }
+    let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, lang, nums: digits(q.nums), looked: true, turn: way?.deg || 0, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
+    p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); if (way?.deg) notes.unshift('向き ' + way.deg + '°補正'); if (S.orient && !p.off && !way) { try { const d = await OCR.upright(c, lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; p.nums = null; p.looked = false; } } catch (e) { say(e.message, true); } }
     Object.assign(p, await sheet(c)); res.push(p);
   }
   if (res.length === 2 && res.every(p => p.flip === 180)) { res.reverse(); res[0].brk = !!meta.brk; res[1].brk = false; } return res;
@@ -113,14 +113,14 @@ async function build(src, blob, mode, meta) {
 function add(blobs, mode, meta = {}) {
   const one = blobs.length; return Promise.all(blobs.map((b, i) => enqueue(async () => {
     if (!meta.sample && pages.some(p => p.sample)) { pages = pages.filter(p => !p.sample); past = []; cur = null; }
-    const id = uid(); if (one > 1) say(`補正中 ${i + 1}/${one}`); const r = await build(id, b, mode, { ...meta, brk: meta.join ? !pages.length : !i }); if (!meta.sample) mark();
-    if (!r.length) { hint('暗くて読めないため、取り込みませんでした'); return; }
+    const id = uid(); if (one > 1) say(`補正中 ${i + 1}/${one}`); const r = await build(id, b, mode, { ...meta, brk: meta.join ? !pages.length || opened : !i }); if (!meta.sample) mark();
+    if (!r.length) { hint('暗くて読めないため、取り込みませんでした'); return; } if (meta.join) opened = false;
     srcs.set(id, b); store('src', id, b); const k = meta.into ? docOf(meta.into)?.all : null; if (k) { r.forEach(p => { p.brk = false; }); pages.splice(pages.indexOf(k[k.length - 1]) + 1, 0, ...r); } else pages.push(...r); cur = (r.find(p => !p.off) || r[0]).id; orig = false; draw(); persist(); for (const p of r) await readNew(p); alarm();
   })));
 }
 const redo = list => { if (!list.length) return; mark(); for (const s of list) enqueue(async () => { const old = pages.filter(p => p.src === s), b = srcs.get(s); if (!old.length || !b) return; const i = pages.indexOf(old[0]), r = await build(s, b, old[0].mode, { redo: true, brk: old[0].brk, sample: old[0].sample }); pages = pages.filter(p => p.src !== s); pages.splice(i, 0, ...r); if (!page()) cur = r[0].id; draw(); persist(); for (const p of r) await readNew(p); alarm(); }); };
 $('redo').onclick = () => redo([...new Set(pages.map(p => p.src))]); $('redo1').onclick = () => page() && redo([page().src]);
-function applyQuad() { const p = page(), q = quad; quad = null; orig = false; mark(); enqueue(async () => { const [r] = await correct(await decode(srcs.get(p.src), maxPx()), p.mode, q); if (p.turn) r.c = rotated(r.c, p.turn); Object.assign(p, await sheet(r.c), { ink: r.ink, notes: r.notes, ocr: null, off: false, why: '', kept: true }); draw(); persist(); await readNew(p); }); }
+function applyQuad() { const p = page(), q = quad; quad = null; orig = false; mark(); enqueue(async () => { const [r] = await correct(await decode(srcs.get(p.src), maxPx()), p.mode, q); if (p.turn) r.c = rotated(r.c, p.turn); Object.assign(p, await sheet(r.c), { ink: r.ink, notes: r.notes, nums: digits(r.nums), looked: !p.turn, ocr: null, tried: false, off: false, why: '', kept: true }); draw(); persist(); await readNew(p); }); }
 
 let zx; async function barcode(c) {
   try { zx ??= OCR.script(CDN + '@zxing/library@0.21.3/umd/index.min.js'); await zx; const Z = ZXing, k = Math.min(1, 1600 / Math.max(c.width, c.height)), t = canvasOf(c.width * k, c.height * k); t.getContext('2d', { willReadFrequently: true }).drawImage(c, 0, 0, t.width, t.height);
@@ -133,8 +133,13 @@ async function readPage(p) {
   if (S.lang === 'auto' && o.conf < 55 && p.mode !== 'multi' && langOf(p) !== 'eng') { const l = langOf(p) === 'jpn' ? 'jpn_vert' : 'jpn', b = await go(l); if (b.conf > o.conf + 8 && b.text.length > o.text.length * 0.5) { o = b; p.lang = l; } }
   p.ocr = o; await number(p, c); draw(); persist();
 }
-// Page number: from the text if it is plain there, else from a closer look at the margins.
-async function number(p, c) { if (!S.pno || p.mode === 'multi') return; const a = Check.candidates(p.ocr); if (!a.some(e => e.q >= 1.2)) { say('ページ番号を確認中'); for (const e of await OCR.pageNo(c, langOf(p), say)) if (!a.some(k => k.n === e.n)) a.push(e); else a.find(k => k.n === e.n).q = 1.2; } p.nums = a; }
+// Page number: the digit reader looks at the foot and head of every page; the general reader is asked only when that finds nothing sure.
+const digits = L => (L || []).map(({ n, q, net }) => ({ n, q, net }));
+async function number(p, c) {
+  if (!S.pno || p.mode === 'multi') return; let a = (p.nums || []).filter(e => e.net); if (!p.looked) { a = digits(await job(c, { num: true })); p.looked = true; } const sure = a.some(e => e.q >= 1);
+  for (const e of Check.candidates(p.ocr)) { const k = a.find(k => k.n === e.n); if (k) k.q = Math.min(1.5, k.q + 0.2); else a.push({ n: e.n, q: sure ? Math.min(e.q, 0.5) : Math.min(e.q, 1) }); }
+  if (!sure && !a.some(e => e.q >= 1)) { say('ページ番号を確認中'); for (const e of await OCR.pageNo(c, langOf(p), say)) { const k = a.find(k => k.n === e.n); if (k) k.q = 1.2; else a.push(e); } } p.nums = a;
+}
 // The whole text is slow to read, so it waits until shooting ends. Then every page is read in the background, the one on screen first.
 const wanted = p => S.auto && !p.off && !p.ocr && !p.tried;
 let reading = null; function readNext() {
@@ -177,7 +182,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=4'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=5'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -261,11 +266,11 @@ function trigger(by) {
 const hint = t => { $('camnote').textContent = t; $('cue').firstChild.textContent = t; held = performance.now() + 1100; }; let held = 0;
 const ask = () => { const a = []; if (S.voice) a.push(`「${S.vgo.split(/[、,，\s]+/).filter(Boolean)[0] || '…'}」と言う`); if (S.pedal) a.push('ペダルを踏む'); if (S.clap) a.push('手をたたく'); if (S.tap) a.push('画面を押す'); return a.length ? a.join('か、') + 'と読み取ります' : '丸いボタンを押すと読み取ります'; };
 $('view').addEventListener('click', () => { if (stream && S.tap) trigger('tap'); });
-$('cam').onclick = async () => {
-  if (stream) return stopCam();
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: S.light ? 2560 : 3840 }, height: { ideal: S.light ? 1440 : 2160 } } }); }
-  catch (e) { $('camnote').textContent = 'この画面ではカメラを使えません（' + (e.name === 'NotFoundError' ? 'カメラが見つかりません' : '許可されていません') + '）。「カメラアプリで撮る」か、ページをめくる様子を撮った動画の取り込みをお使いください。'; return; }
-  const v = $('video'); v.srcObject = stream; await v.play(); stream.getTracks()[0].onended = stopCam; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
+let starting = false, again = false, opened = false; const startCam = async quiet => {
+  if (stream || starting) return; starting = true;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); }
+  catch (e) { starting = false; if (quiet === true) { go('in'); say('カメラを使えませんでした。「カメラを開始」でもう一度試せます', true); } $('camnote').textContent = 'この画面ではカメラを使えません（' + (e.name === 'NotFoundError' ? 'カメラが見つかりません' : '許可されていません') + '）。「カメラアプリで撮る」か、ページをめくる様子を撮った動画の取り込みをお使いください。'; return false; }
+  const v = $('video'); v.srcObject = stream; try { await v.play(); } catch (e) { starting = false; stream?.getTracks().forEach(t => t.stop()); stream = v.srcObject = null; go('in'); say('カメラの映像を出せませんでした。「カメラを開始」を押してください', true); return false; } starting = false; stream.getTracks()[0].onended = () => { again = document.hidden; stopCam(); }; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
   testing = false; $('vtest').textContent = '声を試す'; watcher = new TurnWatcher(); due = 0; lastShot = { t: 0, by: '' }; $('cue').hidden = false; cues();
   tick = setInterval(() => {
     if (!v.videoWidth || shooting) return; const t = performance.now(), px = peek(v); let s = watcher.frame(px, t), no = ''; if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (S.turn || S.timer) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
@@ -276,8 +281,9 @@ $('cam').onclick = async () => {
     else m = ask();
     if (t > held) { $('camnote').textContent = m; $('cue').firstChild.textContent = m; }
     $('camn').textContent = new Set(pages.filter(p => !p.sample).map(p => p.src)).size + '枚' + (depth ? `・処理中${depth}` : '');
-  }, S.light ? 180 : 120);
+  }, S.light ? 180 : 120); return true;
 };
+document.addEventListener('pointerdown', () => { if (ac?.state === 'suspended') ac.resume().catch(() => {}); });
 function stopCam() { clearInterval(tick); stream?.getTracks().forEach(t => t.stop()); stream = null; cues(); watcher = null; $('cue').hidden = true; $('video').srcObject = null; document.body.classList.remove('cam'); $('camtop').hidden = $('shutter').hidden = true; setTimeout(readNext); $('cam').textContent = 'カメラを開始'; $('cam').className = 'go'; $('shot').className = ''; $('shot').disabled = true; $('live').hidden = true; $('camnote').textContent = 'カメラを停止しました。'; draw(); }
 async function shoot(by) {
   if (!stream || shooting) return; shooting = true; const v = $('video'); let b = null;
@@ -374,5 +380,12 @@ let lastPane = 'in'; for (const k of ['page', 'in', 'fix', 'text', 'out']) $('ta
 matchMedia('(min-width:640px)').addEventListener('change', () => go(document.body.dataset.tab));
 self.scanner = { get pages() { return pages; }, docs, checks, idle: () => queue };
 showS(); go('in'); draw();
-(async () => { const p = await load('state', 'pages'); if (p?.length) { for (const q of p) if (!q.blob) { const m = await load('state', 'img:' + q.id); if (m) { Object.assign(q, m); saved.set(q.id, q.blob); } } p.splice(0, p.length, ...p.filter(q => q.blob)); } if (p?.length) { pages = p; for (const id of new Set(p.map(q => q.src))) { const b = await load('src', id); if (b) srcs.set(id, b); } cur = p[0].id; go('page'); draw(); say(summary()); } else if (!p) { if (!pages.length && !S.light) trySample('book'); else say(summary()); } else say(summary()); })();
+(async () => { const p = await load('state', 'pages'); if (p?.length) { for (const q of p) if (!q.blob) { const m = await load('state', 'img:' + q.id); if (m) { Object.assign(q, m); saved.set(q.id, q.blob); } } p.splice(0, p.length, ...p.filter(q => q.blob)); } if (p?.length) { pages = p; for (const id of new Set(p.map(q => q.src))) { const b = await load('src', id); if (b) srcs.set(id, b); } cur = p[0].id; go('page'); draw(); say(summary()); } else say(summary());
+  // Opening the app is the start signal: the camera comes on at once. What was scanned before stays, and the new pages begin a new document.
+  let on = false; if (S.open && navigator.mediaDevices?.getUserMedia) { if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true })); opened = !!pages.length; on = await startCam(true); if (!on) opened = false; }
+  if (!on && !p && !pages.length && !S.light) trySample('book');
+})();
+$('cam').onclick = () => stream ? stopCam() : startCam();
+// Phones take the camera away while another app is in front: pick up again on return.
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (stream) $('video').play().catch(() => {}); else if (again) { again = false; startCam(true); } });
 }

@@ -551,10 +551,10 @@ function process(img, o) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, straighten, survey };
-else self.onmessage = e => {
+if (typeof module !== 'undefined') module.exports = { components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, straighten, survey };
+else importScripts('numbers.js?v=5'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
-  try { if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); self.postMessage({ id, pages: r }, [...new Set(r.map(p => p.d.buffer))]); }
+  try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf) }, components) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) p.nums = Numbers.find(p, components); self.postMessage({ id, pages: r }, [...new Set(r.map(p => p.d.buffer))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }
 };
 }
