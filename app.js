@@ -73,7 +73,7 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js?v=5'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=6'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 async function decode(blob, max, min = 0) { let b; try { b = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { throw new Error('この画像形式は開けませんでした'); } const m = Math.max(b.width, b.height), k = m < min ? min / m : Math.min(1, max / m), c = canvasOf(Math.round(b.width * k), Math.round(b.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height); b.close(); return c; }
 const jpeg = (c, q = .9) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
@@ -104,7 +104,7 @@ async function build(src, blob, mode, meta) {
   } catch (e) { say(e.message, true); } }
   const lang = way?.code || (S.lang === 'auto' ? lastWay?.code || 'jpn' : S.lang); say('補正中'); const parts = await correct(whole, mode, null, lang === 'jpn_vert'), res = [];
   for (const [i, q] of parts.entries()) {
-    let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, lang, nums: digits(q.nums), looked: true, turn: way?.deg || 0, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
+    let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, lang, way: !!way, nums: digits(q.nums), looked: true, turn: way?.deg || 0, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
     p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); if (way?.deg) notes.unshift('向き ' + way.deg + '°補正'); if (S.orient && !p.off && !way) { try { const d = await OCR.upright(c, lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; p.nums = null; p.looked = false; } } catch (e) { say(e.message, true); } }
     Object.assign(p, await sheet(c)); res.push(p);
   }
@@ -129,8 +129,13 @@ let zx; async function barcode(c) {
 const langOf = p => S.lang === 'auto' ? p.lang || 'jpn' : S.lang;
 async function readPage(p) {
   p.tried = true; const c = await decode(p.blob, 2800, p.mode === 'multi' ? 1900 : readPx()), go = l => OCR.read(c, l, say, p.mode === 'book', S.light && p.mode === 'book'); let o = await go(langOf(p));
-  // Poorly read: perhaps this page is written the other way.
-  if (S.lang === 'auto' && o.conf < 55 && p.mode !== 'multi' && langOf(p) !== 'eng') { const l = langOf(p) === 'jpn' ? 'jpn_vert' : 'jpn', b = await go(l); if (b.conf > o.conf + 8 && b.text.length > o.text.length * 0.5) { o = b; p.lang = l; } }
+  // Small or worn Japanese print can be taken for English: the Japanese reader settles it.
+  if (S.lang === 'auto' && langOf(p) === 'eng' && o.conf < 72) { const b = await go('jpn'), t = b.text.replace(/\s/g, ''), k = (t.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length; if (b.by === 'ndl' && b.conf > o.conf && k > t.length * 0.3) { o = b; p.lang = 'jpn'; p.way = b.conf > 85; } }
+  // Poorly read, or the direction was never settled: read it the other way too. Read wrongly, a page falls into short scraps.
+  if (S.lang === 'auto' && p.mode !== 'multi' && langOf(p) !== 'eng' && (o.conf < 55 || (o.by === 'ndl' && (o.conf < 88 || (!p.way && o.conf < 95))))) {
+    const l = langOf(p) === 'jpn' ? 'jpn_vert' : 'jpn', b = await go(l), worth = r => { const n = (r.lines || []).length, k = r.text.length; return n ? r.conf * Math.min(1, k / n / 7) * Math.min(1, k / 8) : 0; };
+    if (worth(b) > worth(o) * 1.12) { o = b; p.lang = l; }
+  }
   p.ocr = o; await number(p, c); draw(); persist();
 }
 // Page number: the digit reader looks at the foot and head of every page; the general reader is asked only when that finds nothing sure.
@@ -144,6 +149,7 @@ async function number(p, c) {
 const wanted = p => S.auto && !p.off && !p.ocr && !p.tried;
 let reading = null; function readNext() {
   if (reading || stream || depth) return; const p = [page(), ...pages].find(q => q && wanted(q)); if (!p) return;
+  if (S.light && langOf(p) !== 'eng') OCR.rest();
   reading = p; draw(); enqueue(() => !stream && wanted(p) ? readPage(p) : 0).finally(() => { reading = null; draw(); alarm(); readNext(); });
 }
 async function readNew(p) { if (p.off) return; if (!stream && wanted(p)) { if (!S.light || depth < 2) await readPage(p); } else if (S.pno && p.mode !== 'multi') { await number(p, await decode(p.blob, 2800, readPx())); draw(); persist(); } }
@@ -182,7 +188,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=5'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=6'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }

@@ -16,4 +16,8 @@ Settings → Pages → Source を「Deploy from a branch」、Branch を「main�
 - 声の合図を使うと、音声がブラウザの提供元へ送られることがあります。
 - 文字認識などの部品は cdn.jsdelivr.net から、書体は Google Fonts から読み込みます。
 
-使っている部品: Tesseract.js、pdf.js、JSZip、ZXing（それぞれのライセンスに従います）
+- 日本語の文字認識は、国立国会図書館のモデル（`reader/`）を端末の中で動かします。初回だけ約42MBを読み込み、以後は端末に保存したものを使います。動かせない端末と英語の文書では Tesseract.js を使います。
+
+日本語の文字認識: 国立国会図書館「[NDLOCR-Lite](https://github.com/ndl-lab/ndlocr-lite)」の文字列認識モデルを変換して使用（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)）。詳細は `reader/NOTICE.txt`。
+
+使っている部品: ONNX Runtime Web、Tesseract.js、pdf.js、JSZip、ZXing（それぞれのライセンスに従います）

@@ -1,0 +1,8 @@
+文字認識モデル (model-*.json, chars.json)
+  国立国会図書館「NDLOCR-Lite」の文字列認識モデル parseq-ndl-24x384-50-tiny を、重みの精度を半分にし、分割して収録したものです。
+  https://github.com/ndl-lab/ndlocr-lite  CC BY 4.0  https://creativecommons.org/licenses/by/4.0/deed.ja
+  変更点: 重みを32ビットから16ビットに変換、Base64で4つに分割。
+
+実行部品 (ort.js, engine-*.json)
+  ONNX Runtime Web 1.23.0  Copyright (c) Microsoft Corporation  MIT License
+  https://github.com/microsoft/onnxruntime

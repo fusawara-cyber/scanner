@@ -23,12 +23,28 @@ const OCR = (() => {
   }
   const J = '\\u3000-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef', gap = new RegExp(`(?<=[${J}])[ \\t]+(?=[${J}0-9])|(?<=[0-9])[ \\t]+(?=[${J}])`, 'g');
   const tidy = t => t.replace(gap, '').replace(/[ \t]+/g, ' ').replace(/(\d)[,，] +(?=\d{3})/g, '$1,').trim();
+  // Give back the memory of the readers not in use.
+  const rest = () => serial(async () => { for (const w of live.values()) await w.terminate(); live.clear(); });
   const serial = f => { const r = chain.then(f); chain = r.catch(() => {}); return r; };
 
   const pack = data => data.lines.map(l => ({ t: tidy(l.text), b: [l.bbox.x0, l.bbox.y0, l.bbox.x1, l.bbox.y1], c: l.confidence, w: l.words.filter(q => q.text.trim()).map(q => ({ t: q.text, b: [q.bbox.x0, q.bbox.y0, q.bbox.x1, q.bbox.y1] })) })).filter(l => l.t && l.c > 20);
   const meets = (a, b) => Math.min(a.b[3], b.b[3]) - Math.max(a.b[1], b.b[1]) > 0.4 * Math.min(a.b[3] - a.b[1], b.b[3] - b.b[1]) && Math.min(a.b[2], b.b[2]) > Math.max(a.b[0], b.b[0]);
   // Read twice with different layout models. The second reading replaces a line it is surer of and adds lines the first one missed.
+  // Japanese goes to the National Diet Library's reader, English to Tesseract, which also steps in if the reader cannot run here.
+  // If the whole page went down twice while the reader was at work, this device is too small for it: leave it alone for a day.
+  const K = 'readerFell', held = () => { try { return JSON.parse(localStorage[K] || '{}'); } catch { return {}; } }, was = held(), falls = was.on && Date.now() - was.t < 864e5 ? (was.n || 0) + 1 : was.t && Date.now() - was.t < 864e5 ? was.n || 0 : 0;
+  let done = false; const fell = () => falls > 1, mark = on => { if (!on) done = true; try { localStorage[K] = JSON.stringify({ on, n: done ? 0 : falls, t: Date.now() }); } catch {} };
+  let rw = null, broken = 0, rid = 0; const jobs = new Map();
+  function ask(canvas, vert, note) {
+    if (!rw) { rw = new Worker('reader.js?v=6', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    const id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert }, [d.data.buffer]); });
+  }
+  async function japanese(canvas, vert, note) {
+    const L = []; for (const l of await ask(canvas, vert, note)) { const t = l.t.trim(); if (!t || l.c < 35 || (t.length < 3 && l.c < 75) || !/[\p{L}\p{N}]/u.test(t) || /^(.)(?:\s*\1){4,}$/u.test(t)) continue; const p = L[L.length - 1]; if (l.cont && p) { p.c = (p.c * p.t.length + l.c * t.length) / (p.t.length + t.length); p.t += t; p.b = [Math.min(p.b[0], l.b[0]), Math.min(p.b[1], l.b[1]), Math.max(p.b[2], l.b[2]), Math.max(p.b[3], l.b[3])]; } else L.push({ t, b: l.b, c: l.c }); }
+    const k = L.reduce((n, l) => n + l.t.length, 0); return { lines: L, words: L.map(l => ({ t: l.t, b: l.b })), text: L.map(l => l.t).join('\n'), conf: k ? L.reduce((n, l) => n + l.c * l.t.length, 0) / k : 0, w: canvas.width, h: canvas.height, by: 'ndl' };
+  }
   const read = (canvas, code, note, columns, quick) => serial(async () => {
+    if (code !== 'eng' && broken < 2 && !fell()) { mark(1); try { const o = await japanese(canvas, code === 'jpn_vert', note); broken = 0; return o; } catch (e) { broken++; console.warn('reader', e); } finally { mark(0); } }
     const w = await engine(code, note), go = async m => { await w.setParameters({ tessedit_pageseg_mode: m }); return pack((await w.recognize(canvas)).data); };
     note?.('文字を認識中'); let L = await go(code === 'jpn_vert' ? '5' : columns ? '3' : '4');
     if (code !== 'jpn_vert') { for (const n of quick ? [] : await go('6')) { const hit = L.filter(a => meets(a, n)); if (!hit.length) { if (n.c > 60) L.push(n); } else if (hit.length === 1 && n.c > hit[0].c + 1 && n.t.length >= hit[0].t.length * 0.9 && L.filter(a => a === hit[0]).length) L[L.indexOf(hit[0])] = n; } if (!columns) L.sort((a, b) => a.b[1] + a.b[3] - b.b[1] - b.b[3]); await w.setParameters({ tessedit_pageseg_mode: '3' }); }
@@ -88,8 +104,9 @@ const OCR = (() => {
   // Words that share a height form a row; wide gaps between them separate the cells.
   function table(o) {
     if (o.rows) return o.rows; if (!o.words?.length) return o.text.split('\n').map(t => [t]);
-    const W = o.words.slice().sort((a, b) => a.b[1] + a.b[3] - b.b[1] - b.b[3]), rows = [];
-    for (const w of W) { const y = (w.b[1] + w.b[3]) / 2, h = w.b[3] - w.b[1], r = rows[rows.length - 1]; if (r && Math.abs(r.y - y) < Math.max(r.h, h) * 0.5) { r.w.push(w); r.y += (y - r.y) / r.w.length; r.h = Math.max(r.h, h); } else rows.push({ y, h, w: [w] }); }
+    // Follow each row from left to right, so that a slightly sloping sheet keeps its rows together.
+    const rows = []; for (const w of o.words.slice().sort((a, b) => a.b[0] - b.b[0])) { const y = (w.b[1] + w.b[3]) / 2, h = w.b[3] - w.b[1]; let r = null; for (const e of rows) { const d = Math.abs(e.y - y); if (d < Math.max(e.h, h) * 0.55 && w.b[0] > e.x - h * 0.5 && !(r && Math.abs(r.y - y) <= d)) r = e; } if (r) { r.w.push(w); r.y = y; r.h = Math.max(h, r.h * 0.5); r.x = w.b[2]; } else rows.push({ y, h, x: w.b[2], w: [w] }); }
+    rows.sort((a, b) => a.w[0].b[1] + a.w[0].b[3] - b.w[0].b[1] - b.w[0].b[3]);
     return rows.map(r => { const cells = []; let x = -1e9; for (const w of r.w.sort((a, b) => a.b[0] - b.b[0])) { if (w.b[0] - x > r.h * 1.3) cells.push(w.t); else cells[cells.length - 1] += ' ' + w.t; x = w.b[2]; } return cells.map(tidy); });
   }
 
@@ -114,5 +131,5 @@ const OCR = (() => {
     } else if (!title) title = (o?.text || '').split('\n').find(l => l.trim().length > 1) || '';
     return { date: o?.date || dateOf(o?.text || ''), type: o?.type || type, title: title.replace(/\s*[_”“"'|]+\s*/g, ' ').replace(/[\\/:*?"<>|\n]/g, '').trim().slice(0, 30), folder };
   }
-  return { read, pageNo, upright, facing, table, describe, script };
+  return { read, rest, pageNo, upright, facing, table, describe, script };
 })();
