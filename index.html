@@ -91,8 +91,8 @@ body.cam nav,body.cam .pane,body.cam claude-header{display:none}body.cam #stage{
 <h2>自動補正</h2>
 <div class="row" style="margin-bottom:8px"><button id="redo1">この原稿に反映</button><button id="redo" class="go">すべてに反映</button></div>
 <div id="toggles"></div>
-<label class="t"><input type="checkbox" id="s-light"><span>軽い動作<small>スマホ・タブレット向け。画像を少し小さくし、本文の文字認識は保存するときに行います</small></span></label>
-<label class="f"><span>とじ方向</span><select id="s-rtl"><option value="">左とじ（左ページが先）</option><option value="1">右とじ（右ページが先・縦書き）</option></select></label>
+<label class="t"><input type="checkbox" id="s-light"><span>軽い動作<small>スマホ・タブレット向け。画像を少し小さくし、本文の文字認識は撮影を終えてから順番に行います</small></span></label>
+<label class="f"><span>とじ方向</span><select id="s-rtl"><option value="">自動（縦書きなら右とじ）</option><option value="0">左とじ（左ページが先）</option><option value="1">右とじ（右ページが先・縦書き）</option></select></label>
 <label class="f"><span>色</span><select id="s-color"><option value="color">カラー</option><option value="gray">グレー</option><option value="mono">白黒</option><option value="raw">元の色のまま</option></select></label>
 <label class="f"><span>裏写り除去<output id="o-bleed"></output></span><input type="range" id="s-bleed" min="0" max="100" step="5"></label>
 <label class="f"><span>文字くっきり<output id="o-crisp"></output></span><input type="range" id="s-crisp" min="0" max="100" step="5"></label>
@@ -102,7 +102,7 @@ body.cam nav,body.cam .pane,body.cam claude-header{display:none}body.cam #stage{
 
 <div class="pane" id="p-text" hidden>
 <h2>文字認識（OCR）</h2>
-<label class="f"><span>原稿の言語</span><select id="s-lang"><option value="jpn">日本語・横書き</option><option value="jpn_vert">日本語・縦書き</option><option value="eng">英語</option></select></label>
+<label class="f"><span>原稿の言語</span><select id="s-lang"><option value="auto">自動（縦書き・横書きを判定）</option><option value="jpn">日本語・横書き</option><option value="jpn_vert">日本語・縦書き</option><option value="eng">英語</option></select></label>
 <label class="t"><input type="checkbox" id="s-auto"><span>取り込んだら自動で認識<small>ファイル名の自動作成と、PDF内検索に使います</small></span></label>
 <div class="row" style="margin-top:12px"><button id="ocrall">全ページを認識</button><button id="ai" class="go" hidden>Claudeで高精度に読む</button></div>
 <p class="note" style="margin-top:8px" id="ainote" hidden>「Claudeで高精度に読む」は、表示中のページ画像をClaudeに送ります。通常の認識は端末の中だけで行います。</p>
@@ -127,5 +127,5 @@ body.cam nav,body.cam .pane,body.cam claude-header{display:none}body.cam #stage{
 <h3>すべて消す</h3><p class="note">取り込んだページはこのブラウザの中にだけ保存されます。</p><button id="clear">全ページを削除</button>
 </div></section>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="samples.js?v=3"></script><script src="ocr.js?v=3"></script><script src="export.js?v=3"></script><script src="check.js?v=3"></script><script src="app.js?v=3"></script>
+<script src="samples.js?v=4"></script><script src="ocr.js?v=4"></script><script src="export.js?v=4"></script><script src="check.js?v=4"></script><script src="app.js?v=4"></script>
 </body></html>

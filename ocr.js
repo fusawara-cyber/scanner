@@ -39,11 +39,13 @@ const OCR = (() => {
   function marginBits(c) {
     const out = [], W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true });
     for (const y0 of [Math.round(H * 0.875), Math.round(H * 0.012)]) {
-      const h = Math.round(H * 0.113), d = g.getImageData(0, y0, W, h).data, ink = (x, y) => d[(y * W + x) * 4 + 1] < 150, m = Math.round(W * 0.03), rows = []; let r = null;
+      const h = Math.round(H * 0.113), d = g.getImageData(0, y0, W, h).data, raw = (x, y) => d[(y * W + x) * 4 + 1] < 150, m = Math.round(W * 0.03), rows = [], edge = new Uint8Array(W); // The shadow of the fold runs the whole height: ignore those columns.
+      for (let x = m; x < W - m; x++) { let n = 0, run = 0; for (let y = 0; y < h; y++) { run = raw(x, y) ? run + 1 : 0; n = Math.max(n, run); } if (n > h * 0.4) for (let q = -6; q <= 6; q++) edge[x + q] = 1; }
+      const ink = (x, y) => !edge[x] && raw(x, y); let r = null;
       for (let y = 0; y < h; y++) { let n = 0; for (let x = m; x < W - m; x++) n += ink(x, y); if (n) { if (r && y - r[1] <= 3) r[1] = y; else rows.push(r = [y, y]); } }
       for (const [a, b] of rows) { const t = b - a + 1; if (t < H * 0.005 || t > H * 0.03) continue; const cs = []; let q = null; for (let x = m; x < W - m; x++) { let n = 0; for (let y = a; y <= b; y++) n += ink(x, y); if (n) { if (q && x - q[1] <= t * 0.8) q[1] = x; else cs.push(q = [x, x]); } }
-        for (const [u, v] of cs) if (v - u < t * 5.5 && v - u > t * 0.12) out.push({ x: u, y: y0 + a, w: v - u + 1, h: t }); }
-    } return out.slice(0, 6);
+        for (const [u, v] of cs) if (v - u < t * 5.5 && v - u > t * 0.12) out.push({ x: u, y: y0 + a, w: v - u + 1, h: t, n: cs.length }); }
+    } return out.sort((a, b) => Math.min(a.n, 6) - Math.min(b.n, 6)).slice(0, 6); // A page number stands alone; the ends of text columns come in crowds.
   }
   const pageNo = (canvas, code, note) => serial(async () => {
     const bits = marginBits(canvas), out = []; if (!bits.length) return out; const w = await engine(code === 'jpn_vert' ? 'jpn' : code, note);
@@ -65,6 +67,22 @@ const OCR = (() => {
     res[180] = await score(180); if (Math.max(res[0].avg, res[180].avg) < 70) { res[90] = await score(90); res[270] = await score(270); }
     let b = 0; for (const d in res) if (res[d].n >= 4 && res[d].avg > res[b].avg) b = +d;
     return b && res[b].avg > res[0].avg + 8 && res[b].sum > res[0].sum * 0.7 ? b : 0;
+  });
+
+  // Which way is the page held and how is it written? Decided on one dense patch of print before anything is cut.
+  // Returns the clockwise turn that makes it upright, the dictionary that reads it, and how surely.
+  const facing = (patch, along, lang, orient, last, note) => serial(async () => {
+    const flat = along === 'x', pair = (code, level) => (level ? [0, 180] : [90, 270]).map(d => [d, code]);
+    let C = lang === 'auto' ? [...pair(flat ? 'jpn' : 'jpn_vert', true), ...pair(flat ? 'jpn_vert' : 'jpn', false)] : pair(lang, lang === 'jpn_vert' ? !flat : flat);
+    const other = pair(lang === 'auto' ? 'eng' : lang, lang === 'auto' ? flat : lang === 'jpn_vert' ? flat : !flat), keep = ([d]) => orient || !d; C = C.filter(keep);
+    if (last) C.sort((a, b) => (b[0] === last.deg && b[1] === last.code) - (a[0] === last.deg && a[1] === last.code));
+    let best = { avg: 0, deg: 0, code: null }; note?.('文字の向きを確認中');
+    for (const L of [C, other.filter(keep)]) { for (const [deg, code] of L) {
+      const w = await engine(code, note); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '6' }); const { data } = await w.recognize(turned(patch, deg, 1300)); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '3' });
+      let s = 0, n = 0; for (const q of data.words) { const k = q.text.trim().length; if (k) { s += Math.max(0, q.confidence) * k; n += k; } } const avg = n > 11 ? s / n : 0; best.tried = [...(best.tried || []), [deg, code, Math.round(avg), n]];
+      if (avg > best.avg) best = { ...best, avg, deg, code }; if (avg > 64) return best;
+    } if (best.avg > 68) break; }
+    return best;
   });
 
   // Words that share a height form a row; wide gaps between them separate the cells.
@@ -96,5 +114,5 @@ const OCR = (() => {
     } else if (!title) title = (o?.text || '').split('\n').find(l => l.trim().length > 1) || '';
     return { date: o?.date || dateOf(o?.text || ''), type: o?.type || type, title: title.replace(/\s*[_”“"'|]+\s*/g, ' ').replace(/[\\/:*?"<>|\n]/g, '').trim().slice(0, 30), folder };
   }
-  return { read, pageNo, upright, table, describe, script };
+  return { read, pageNo, upright, facing, table, describe, script };
 })();

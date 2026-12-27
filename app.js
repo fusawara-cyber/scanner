@@ -6,10 +6,12 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 /* ---------- settings ---------- */
 const maxPx = () => S.light ? Math.min(+S.max, 2400) : +S.max, readPx = () => S.light ? 2000 : 2500;
-const S = { mode: 'book', turn: true, sens: 6, wait: 8, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'jpn', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
+const S = { mode: 'book', turn: true, sens: 6, wait: 8, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
 try { Object.assign(S, JSON.parse(localStorage.scanSettings || '{}')); } catch {}
 // The old starting strength wiped faint handwriting: move those who never changed it.
 if (!S.look) { S.look = 1; if (+S.bleed === 50) S.bleed = 30; }
+// Older versions could only be told the writing direction; left at the start value, vertical books read as nonsense.
+if (S.look < 2) { S.look = 2; if (S.lang === 'jpn') S.lang = 'auto'; }
 const saveS = () => { try { localStorage.scanSettings = JSON.stringify(S); } catch {} };
 const MODES = { book: ['本・見開き', '<path d="M24 8C18 3 9 3 3 5v20c6-2 15-2 21 3 6-5 15-5 21-3V5c-6-2-15-2-21 3v20"/>'], doc: ['書類・両面', '<path d="M14 2h14l7 7v20H14zM28 2v7h7M19 15h11M19 21h11"/>'], multi: ['レシート・名刺', '<path d="M4 5h13v22l-3-2-3 2-4-2-3 2zM24 5h20v10H24zM24 19h20v9H24zM8 11h5M8 16h5"/>'] };
 const TOG = [['skip', '白紙スキップ', '何も印刷されていない面を外します（あとで戻せます）'], ['split', '見開き自動分割', '左右のページを1枚ずつに。「本・見開き」で働きます'], ['dewarp', '湾曲補正', '本の中央の歪みと、行のうねりを平らにします'], ['finger', '指の自動消去', '端から写り込んだ指を紙の色で埋めます'], ['crop', '余白の背景を切り取る', '机や台を外し、台形の歪みも直します'], ['deskew', '斜行補正', '傾いた文字の並びを水平に戻します'], ['orient', '向き自動補正', '上下逆さまや横向きの原稿を、文字を読んで正しい向きにします']];
@@ -45,18 +47,18 @@ function draw() {
   const p = page(), on = !!stream; $('video').hidden = !on; $('empty').hidden = on || !!pages.length; $('pic').hidden = on || !p; $('quad').setAttribute('hidden', '');
   $('view').className = zoom && !on ? 'zoom' : '';
   if (p && !on) { const b = orig ? srcs.get(p.src) || p.blob : p.blob, u = urlOf(b); if ($('pic').src !== u) $('pic').src = u; $('pic').alt = orig ? '補正前の画像' : '補正後のページ'; }
-  $('tags').replaceChildren(...(!p || on ? [] : orig ? [el('span', { textContent: '補正前' })] : [...(p.off ? [el('span', { className: 'skip', textContent: '白紙として除外中' })] : []), ...p.notes.map(t => el('span', { textContent: t }))]));
+  $('tags').replaceChildren(...(!p || on ? [] : orig ? [el('span', { textContent: '補正前' })] : [...(p.off ? [el('span', { className: 'skip', textContent: p.why || '白紙として除外中' })] : []), ...p.notes.map(t => el('span', { textContent: t }))]));
   const T = $('tools'), b = (t, f, o = {}) => el('button', { textContent: t, onclick: f, ...o }), i = pages.indexOf(p); T.replaceChildren();
   if (quad) T.append(b('この範囲で切り出す', applyQuad, { className: 'go' }), b('やめる', () => { quad = null; orig = false; draw(); }));
   else if (p && !on) T.append(b(orig ? '補正後を見る' : '補正前を見る', () => { orig = !orig; draw(); }, { 'aria-pressed': orig }), b(zoom ? '全体' : '拡大', () => { zoom = !zoom; draw(); }), b('左に回転', () => turn(p, 270)), b('右に回転', () => turn(p, 90)), b('四隅を直す', startQuad),
     b('前へ', () => move(-1), { disabled: !i }), b('後へ', () => move(1), { disabled: i === pages.length - 1 }), b(p.brk ? '前の文書とつなぐ' : 'ここから別文書', () => { mark(); p.brk = !p.brk; draw(); persist(); }, { disabled: !i }),
-    b(p.off ? 'ページを戻す' : '除外', () => { mark(); p.off = !p.off; p.kept = true; draw(); persist(); }), b('削除', () => { mark(); pages.splice(i, 1); if (p.brk && pages[i] && !pages[i].brk) pages[i].brk = true; cur = (pages[i] || pages[i - 1])?.id ?? null; draw(); persist(); }));
+    b(p.off ? 'ページを戻す' : '除外', () => { mark(); p.off = !p.off; p.kept = true; draw(); persist(); readNext(); }), b('削除', () => { mark(); pages.splice(i, 1); if (p.brk && pages[i] && !pages[i].brk) pages[i].brk = true; cur = (pages[i] || pages[i - 1])?.id ?? null; draw(); persist(); }));
   if (past.length && !quad) T.append(b('元に戻す', undo));
   let n = 0; const R = checks(), noOf = new Map(R.flatMap(r => [...r.numbers])), hot = new Set(R.flatMap(r => r.open.flatMap(g => g.ids))); const items = pages.map((q, k) => { const no = !q.off && noOf.get(q.id), label = q.off ? '除外' : String(++n), sig = [label, q.off, q.brk && k, no && no.n + (no.read ? '' : '?'), hot.has(q.id)].join(); let c = tiles.get(q.id);
     if (!c || c.sig !== sig || c.th !== q.thumb) { const t = el('button', { className: (q.off ? 'off ' : '') + (q.brk && k ? 'brk ' : '') + (hot.has(q.id) ? 'hot' : ''), onclick: () => { cur = q.id; orig = false; quad = null; draw(); } }, el('img', { src: urlOf(q.thumb), alt: '' }), label, ...(no ? [el('small', { textContent: 'p.' + no.n + (no.read ? '' : '?') })] : [])); t.setAttribute('aria-label', q.off ? '除外したページ' : n + 'ページ目'); tiles.set(q.id, c = { sig, th: q.thumb, t }); }
     c.t.setAttribute('aria-current', q.id === cur); return c.t; }); if (tiles.size > pages.length + 40) for (const id of tiles.keys()) if (!pages.some(q => q.id === id)) tiles.delete(id);
   const x = $('strip').scrollLeft; const kids = $('strip').children; if (kids.length !== items.length || items.some((e, j) => kids[j] !== e)) $('strip').replaceChildren(...items); $('strip').scrollLeft = x; const a = items[i]; if (a) { const s = $('strip'); if (a.offsetLeft < s.scrollLeft || a.offsetLeft + a.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = a.offsetLeft - s.clientWidth / 2; }
-  if (document.activeElement !== $('text')) $('text').value = p?.ocr?.text || ''; $('text').disabled = !p; $('conf').textContent = p?.ocr ? (p.ocr.by === 'claude' ? 'Claude' : p.ocr.edited ? '修正済み' : '確信度 ' + Math.round(p.ocr.conf) + '%') : ''; $('codes').textContent = p?.code ? 'バーコード：' + p.code : '';
+  if (document.activeElement !== $('text')) $('text').value = p?.ocr?.text || ''; $('text').disabled = !p; $('text').placeholder = !p || p.ocr ? '読み取れる文字がありませんでした' : p.off ? '除外したページは読み取りません' : p === reading || (depth && !stream) ? '読み取っています…' : stream ? '撮影を終えると、順番に読み取ります' : 'まだ読み取っていません。「全ページを認識」で読み取れます'; $('conf').textContent = p?.ocr ? (p.ocr.by === 'claude' ? 'Claude' : p.ocr.edited ? '修正済み' : '確信度 ' + Math.round(p.ocr.conf) + '%') : ''; $('codes').textContent = p?.code ? 'バーコード：' + p.code : '';
   if (document.activeElement !== $('pno')) $('pno').value = p?.no || ''; $('pno').placeholder = noOf.get(p?.id)?.n ?? '読めていません'; $('pno').disabled = !p; drawChecks(R);
   drawDocs();
 }
@@ -71,29 +73,39 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js?v=3'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=4'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 async function decode(blob, max, min = 0) { let b; try { b = await createImageBitmap(blob, { imageOrientation: 'from-image' }); } catch { throw new Error('この画像形式は開けませんでした'); } const m = Math.max(b.width, b.height), k = m < min ? min / m : Math.min(1, max / m), c = canvasOf(Math.round(b.width * k), Math.round(b.height * k)); c.getContext('2d', { willReadFrequently: true }).drawImage(b, 0, 0, c.width, c.height); b.close(); return c; }
 const jpeg = (c, q = .9) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
 async function sheet(c) { const k = 150 / Math.max(c.width, c.height), t = canvasOf(Math.max(1, c.width * k), Math.max(1, c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); return { blob: await jpeg(c), thumb: await jpeg(t, .8), w: c.width, h: c.height }; }
 function rotated(c, d) { const s = d % 180, o = canvasOf(s ? c.height : c.width, s ? c.width : c.height), g = o.getContext('2d'); g.translate(o.width / 2, o.height / 2); g.rotate(d * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); return o; }
-async function turn(p, d) { mark(); const c = rotated(await decode(p.blob, 1e5), d); Object.assign(p, await sheet(c), { ocr: null, nums: null }); draw(); persist(); enqueue(() => readNew(p)); }
-async function correct(blob, mode, q) {
-  const c = await decode(blob, maxPx()), d = c.getContext('2d').getImageData(0, 0, c.width, c.height), id = ++seq;
-  const opt = { split: S.split && mode === 'book', dewarp: S.dewarp && mode === 'book', multi: mode === 'multi', finger: S.finger, crop: S.crop || mode === 'multi', deskew: S.deskew, rtl: !!S.rtl, color: S.color, bleed: +S.bleed, crisp: +S.crisp, quad: q?.map(([x, y]) => [x * c.width, y * c.height]) };
-  const r = await new Promise((a, b) => { waits.set(id, [a, b]); iw.postMessage({ id, w: c.width, h: c.height, buf: d.data.buffer, opt }, [d.data.buffer]); }), out = [];
+async function turn(p, d) { mark(); const c = rotated(await decode(p.blob, 1e5), d); Object.assign(p, await sheet(c), { ocr: null, nums: null, tried: false }); draw(); persist(); enqueue(() => readNew(p)); }
+const job = (c, more) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height), id = ++seq; return new Promise((a, b) => { waits.set(id, [a, b]); iw.postMessage({ id, w: c.width, h: c.height, buf: d.data.buffer, ...more }, [d.data.buffer]); }); };
+async function correct(c, mode, q, rtl) {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+  const opt = { split: S.split && mode === 'book', dewarp: S.dewarp && mode === 'book', multi: mode === 'multi', finger: S.finger, crop: S.crop || mode === 'multi', deskew: S.deskew, rtl: S.rtl === '' ? !!rtl : +S.rtl === 1, color: S.color, bleed: +S.bleed, crisp: +S.crisp, quad: q?.map(([x, y]) => [x * c.width, y * c.height]) };
+  const r = await job(c, { opt }), out = [];
   for (const p of r) { const o = canvasOf(p.w, p.h); o.getContext('2d').putImageData(new ImageData(p.d, p.w, p.h), 0, 0); out.push({ c: o, ink: p.ink, notes: p.notes }); } return out;
 }
 let queue = Promise.resolve(), depth = 0;
-function enqueue(f) { depth++; $('busy').hidden = false; const r = queue.then(f).catch(e => { console.error(e); say(e.message || '処理できませんでした', true); }).finally(() => { if (!--depth) { $('busy').hidden = true; if (!$('status').className) say(summary()); } }); queue = r; return r; }
+function enqueue(f) { depth++; $('busy').hidden = false; const r = queue.then(f).catch(e => { console.error(e); say(e.message || '処理できませんでした', true); }).finally(() => { if (!--depth) { $('busy').hidden = true; if (!$('status').className) say(summary()); setTimeout(readNext); } }); queue = r; return r; }
 const summary = () => { const n = pages.length, o = pages.filter(p => p.off).length; return n ? `${n - o}ページ` + (o ? `・白紙など${o}枚を除外` : '') + (pages.some(p => p.sample) ? '（見本を表示中。取り込むと消えます）' : '') : 'ページはまだありません'; };
 
+let lastWay = null;
 // Correct one source image and add its pages; at != null replaces the pages that came from it before.
 async function build(src, blob, mode, meta) {
-  say('補正中'); const parts = await correct(blob, mode), res = [];
+  say('補正中'); let whole = await decode(blob, maxPx()), way = null; const look = await job(whole, { look: true });
+  // A picture taken in the dark holds nothing to scan. One the camera took by itself is not kept at all.
+  if (look.dark) { if (meta.auto) return []; return [{ id: uid(), src, mode, ink: 1, notes: [], code: '', ocr: null, brk: !!meta.brk, sample: meta.sample, off: true, why: '暗すぎるため除外中', ...await sheet(whole) }]; }
+  // Turn the whole picture upright first: a spread held sideways can only be split once it lies the right way.
+  if (mode !== 'multi' && look.box) { try {
+    const [x, y, w, h] = look.box, W = whole.width, H = whole.height, k = Math.min(2.5, Math.max(0.4, 30 / (look.size * Math.max(W, H)))), t = canvasOf(w * W * k, h * H * k), g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(whole, x * W, y * H, w * W, h * H, 0, 0, t.width, t.height);
+    const f = await OCR.facing(t, look.along, S.lang, S.orient, lastWay, say); if (f.avg > 52) { way = lastWay = f; if (f.deg) whole = rotated(whole, f.deg); }
+  } catch (e) { say(e.message, true); } }
+  const lang = way?.code || (S.lang === 'auto' ? lastWay?.code || 'jpn' : S.lang); say('補正中'); const parts = await correct(whole, mode, null, lang === 'jpn_vert'), res = [];
   for (const [i, q] of parts.entries()) {
-    let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
-    p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); const known = mode === 'book' && !meta.redo && pages.filter(q => q.mode === 'book' && q.up && !q.sample).length > 1; if (S.orient && !p.off && !known) { try { const d = await OCR.upright(c, S.lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; } } catch (e) { say(e.message, true); } }
+    let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, lang, turn: way?.deg || 0, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
+    p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); if (way?.deg) notes.unshift('向き ' + way.deg + '°補正'); if (S.orient && !p.off && !way) { try { const d = await OCR.upright(c, lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; } } catch (e) { say(e.message, true); } }
     Object.assign(p, await sheet(c)); res.push(p);
   }
   if (res.length === 2 && res.every(p => p.flip === 180)) { res.reverse(); res[0].brk = !!meta.brk; res[1].brk = false; } return res;
@@ -102,23 +114,34 @@ function add(blobs, mode, meta = {}) {
   const one = blobs.length; return Promise.all(blobs.map((b, i) => enqueue(async () => {
     if (!meta.sample && pages.some(p => p.sample)) { pages = pages.filter(p => !p.sample); past = []; cur = null; }
     const id = uid(); if (one > 1) say(`補正中 ${i + 1}/${one}`); const r = await build(id, b, mode, { ...meta, brk: meta.join ? !pages.length : !i }); if (!meta.sample) mark();
+    if (!r.length) { hint('暗くて読めないため、取り込みませんでした'); return; }
     srcs.set(id, b); store('src', id, b); const k = meta.into ? docOf(meta.into)?.all : null; if (k) { r.forEach(p => { p.brk = false; }); pages.splice(pages.indexOf(k[k.length - 1]) + 1, 0, ...r); } else pages.push(...r); cur = (r.find(p => !p.off) || r[0]).id; orig = false; draw(); persist(); for (const p of r) await readNew(p); alarm();
   })));
 }
 const redo = list => { if (!list.length) return; mark(); for (const s of list) enqueue(async () => { const old = pages.filter(p => p.src === s), b = srcs.get(s); if (!old.length || !b) return; const i = pages.indexOf(old[0]), r = await build(s, b, old[0].mode, { redo: true, brk: old[0].brk, sample: old[0].sample }); pages = pages.filter(p => p.src !== s); pages.splice(i, 0, ...r); if (!page()) cur = r[0].id; draw(); persist(); for (const p of r) await readNew(p); alarm(); }); };
 $('redo').onclick = () => redo([...new Set(pages.map(p => p.src))]); $('redo1').onclick = () => page() && redo([page().src]);
-function applyQuad() { const p = page(), q = quad; quad = null; orig = false; mark(); enqueue(async () => { const [r] = await correct(srcs.get(p.src), p.mode, q); Object.assign(p, await sheet(r.c), { ink: r.ink, notes: r.notes, ocr: null, off: false, kept: true }); draw(); persist(); await readNew(p); }); }
+function applyQuad() { const p = page(), q = quad; quad = null; orig = false; mark(); enqueue(async () => { const [r] = await correct(await decode(srcs.get(p.src), maxPx()), p.mode, q); if (p.turn) r.c = rotated(r.c, p.turn); Object.assign(p, await sheet(r.c), { ink: r.ink, notes: r.notes, ocr: null, off: false, why: '', kept: true }); draw(); persist(); await readNew(p); }); }
 
 let zx; async function barcode(c) {
   try { zx ??= OCR.script(CDN + '@zxing/library@0.21.3/umd/index.min.js'); await zx; const Z = ZXing, k = Math.min(1, 1600 / Math.max(c.width, c.height)), t = canvasOf(c.width * k, c.height * k); t.getContext('2d', { willReadFrequently: true }).drawImage(c, 0, 0, t.width, t.height);
     const r = new Z.MultiFormatReader(); r.setHints(new Map([[Z.DecodeHintType.TRY_HARDER, true]])); return r.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(t)))).getText(); } catch { return ''; }
 }
-async function readPage(p) { const c = await decode(p.blob, 2800, p.mode === 'multi' ? 1900 : readPx()); p.ocr = await OCR.read(c, S.lang, say, p.mode === 'book', S.light && p.mode === 'book'); await number(p, c); draw(); persist(); }
+const langOf = p => S.lang === 'auto' ? p.lang || 'jpn' : S.lang;
+async function readPage(p) {
+  p.tried = true; const c = await decode(p.blob, 2800, p.mode === 'multi' ? 1900 : readPx()), go = l => OCR.read(c, l, say, p.mode === 'book', S.light && p.mode === 'book'); let o = await go(langOf(p));
+  // Poorly read: perhaps this page is written the other way.
+  if (S.lang === 'auto' && o.conf < 55 && p.mode !== 'multi' && langOf(p) !== 'eng') { const l = langOf(p) === 'jpn' ? 'jpn_vert' : 'jpn', b = await go(l); if (b.conf > o.conf + 8 && b.text.length > o.text.length * 0.5) { o = b; p.lang = l; } }
+  p.ocr = o; await number(p, c); draw(); persist();
+}
 // Page number: from the text if it is plain there, else from a closer look at the margins.
-async function number(p, c) { if (!S.pno || p.mode === 'multi') return; const a = Check.candidates(p.ocr); if (!a.some(e => e.q >= 1.2)) { say('ページ番号を確認中'); for (const e of await OCR.pageNo(c, S.lang, say)) if (!a.some(k => k.n === e.n)) a.push(e); else a.find(k => k.n === e.n).q = 1.2; } p.nums = a; }
-// The whole text is slow to read: leave it until shooting ends, and on light devices until it is needed (the first page still gives the file name).
-const wanted = p => S.auto && !p.off && !p.ocr && (!S.light || p.mode === 'multi' || docOf(p.id)?.pages[0] === p);
-async function readNew(p) { if (p.off) return; if (!stream && wanted(p)) await readPage(p); else if (S.pno && p.mode !== 'multi') { await number(p, await decode(p.blob, 2800, readPx())); draw(); persist(); } }
+async function number(p, c) { if (!S.pno || p.mode === 'multi') return; const a = Check.candidates(p.ocr); if (!a.some(e => e.q >= 1.2)) { say('ページ番号を確認中'); for (const e of await OCR.pageNo(c, langOf(p), say)) if (!a.some(k => k.n === e.n)) a.push(e); else a.find(k => k.n === e.n).q = 1.2; } p.nums = a; }
+// The whole text is slow to read, so it waits until shooting ends. Then every page is read in the background, the one on screen first.
+const wanted = p => S.auto && !p.off && !p.ocr && !p.tried;
+let reading = null; function readNext() {
+  if (reading || stream || depth) return; const p = [page(), ...pages].find(q => q && wanted(q)); if (!p) return;
+  reading = p; draw(); enqueue(() => !stream && wanted(p) ? readPage(p) : 0).finally(() => { reading = null; draw(); alarm(); readNext(); });
+}
+async function readNew(p) { if (p.off) return; if (!stream && wanted(p)) { if (!S.light || depth < 2) await readPage(p); } else if (S.pno && p.mode !== 'multi') { await number(p, await decode(p.blob, 2800, readPx())); draw(); persist(); } }
 $('ocrall').onclick = () => { for (const p of live()) if (!p.ocr?.edited) enqueue(() => readPage(p)); };
 $('text').oninput = e => { const p = page(); if (!p) return; const L = e.target.value.split('\n'), o = p.ocr || {}; p.ocr = { ...o, text: e.target.value, edited: true, rows: null, lines: o.lines?.length === L.length ? o.lines.map((l, i) => ({ ...l, t: L[i] })).filter(l => l.t) : null, words: null }; persist(); drawDocs(); };
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText($('text').value); say('文字をコピーしました'); } catch { $('text').select(); say('コピーできないため、文字を選択しました'); } };
@@ -154,7 +177,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=3'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=4'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -191,6 +214,11 @@ const tiny = canvasOf(256, 192), tg = tiny.getContext('2d', { willReadFrequently
 const peek = v => { tg.drawImage(v, 0, 0, 256, 192); const d = tg.getImageData(0, 0, 256, 192).data, o = new Float32Array(3072); for (let y = 0, i = 0; y < 192; y++) for (let x = 0; x < 256; x++, i += 4) o[(y >> 2) * 64 + (x >> 2)] += (.3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]) / 16; return o; };
 const big = canvasOf(1024, 768), bg = big.getContext('2d', { willReadFrequently: true });
 const closeUp = v => { bg.drawImage(v, 0, 0, 1024, 768); const d = bg.getImageData(0, 0, 1024, 768).data, o = new Uint8Array(786432); for (let i = 0, k = 0; k < o.length; k++, i += 4) o[k] = .3 * d[i] + .59 * d[i + 1] + .11 * d[i + 2]; return o; };
+// Nothing to scan in view: too dark (lens covered, lights off, camera lying on the desk) or no print at all.
+function nothing(px) {
+  const s = Array.from(px).sort((a, b) => a - b), light = s[2765], range = s[2918] - s[153]; if (light < 62 || (light < 90 && range < 35)) return '暗くて見えません。明かりをつけてください';
+  if (S.skip) { const g = closeUp($('video')), lim = Math.max(14, light * 0.12); let n = 0; for (let i = 3; i < g.length; i++) if (Math.abs(g[i] - g[i - 3]) > lim) n++; if (n < 300) return '文字が見えません。ページを映してください'; } return '';
+}
 let stream = null, tick = 0, learning = null, ac = null, shooting = false, watcher = null, due = 0, lastShot = { t: 0, by: '' };
 const words = t => t.split(/[、,，\s]+/).map(plain).filter(Boolean);
 // Recognisers spell the same word many ways: fold width, kana, spacing and the usual kanji.
@@ -228,7 +256,7 @@ const cues = () => { if (!stream && !testing) { listen(false); clap(false); retu
 function trigger(by) {
   const t = performance.now(); if (!stream || shooting || t - lastShot.t < 1200) return;
   if (by !== 'auto' && lastShot.by === 'auto' && watcher && !watcher.fresh && t - lastShot.t < 5000) return hint('このページは読み取り済みです。次へめくってください');
-  lastShot = { t, by }; due = 0; watcher?.took(closeUp($('video'))); shoot();
+  lastShot = { t, by }; due = 0; watcher?.took(closeUp($('video'))); shoot(by);
 }
 const hint = t => { $('camnote').textContent = t; $('cue').firstChild.textContent = t; held = performance.now() + 1100; }; let held = 0;
 const ask = () => { const a = []; if (S.voice) a.push(`「${S.vgo.split(/[、,，\s]+/).filter(Boolean)[0] || '…'}」と言う`); if (S.pedal) a.push('ペダルを踏む'); if (S.clap) a.push('手をたたく'); if (S.tap) a.push('画面を押す'); return a.length ? a.join('か、') + 'と読み取ります' : '丸いボタンを押すと読み取ります'; };
@@ -240,8 +268,9 @@ $('cam').onclick = async () => {
   const v = $('video'); v.srcObject = stream; await v.play(); stream.getTracks()[0].onended = stopCam; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
   testing = false; $('vtest').textContent = '声を試す'; watcher = new TurnWatcher(); due = 0; lastShot = { t: 0, by: '' }; $('cue').hidden = false; cues();
   tick = setInterval(() => {
-    if (!v.videoWidth || shooting) return; const t = performance.now(); let s = watcher.frame(peek(v), t); if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (S.turn || S.timer) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
-    if (s === 'shoot' && S.turn) { trigger('auto'); m = '読み取っています'; }
+    if (!v.videoWidth || shooting) return; const t = performance.now(), px = peek(v); let s = watcher.frame(px, t), no = ''; if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (S.turn || S.timer) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
+    if (s === 'shoot' && (S.turn || S.timer) && (no = nothing(px))) { m = no; due = 0; }
+    else if (s === 'shoot' && S.turn) { trigger('auto'); m = '読み取っています'; }
     else if (S.timer) { due ||= t + S.every * 1000; const left = Math.ceil((due - t) / 1000); if (left > 0) m = `あと${left}秒で読み取ります`; else if (s === 'shoot') { trigger('timer'); m = '読み取っています'; } else if (s === 'waiting') { due = 0; m = 'めくっていないので見送りました'; } else m = '手が止まるのを待っています'; }
     else if (S.turn) m = s === 'moving' ? (watcher.shaky ? '揺れが大きいです。スマホを台に固定してください' : '手を止めると読み取ります') : s === 'settling' ? '静止を確認中' : '次のページをめくってください';
     else m = ask();
@@ -249,12 +278,12 @@ $('cam').onclick = async () => {
     $('camn').textContent = new Set(pages.filter(p => !p.sample).map(p => p.src)).size + '枚' + (depth ? `・処理中${depth}` : '');
   }, S.light ? 180 : 120);
 };
-function stopCam() { clearInterval(tick); stream?.getTracks().forEach(t => t.stop()); stream = null; cues(); watcher = null; $('cue').hidden = true; $('video').srcObject = null; document.body.classList.remove('cam'); $('camtop').hidden = $('shutter').hidden = true; for (const p of pages) if (wanted(p)) enqueue(async () => { if (!stream && wanted(p)) await readPage(p); }); $('cam').textContent = 'カメラを開始'; $('cam').className = 'go'; $('shot').className = ''; $('shot').disabled = true; $('live').hidden = true; $('camnote').textContent = 'カメラを停止しました。'; draw(); }
-async function shoot() {
+function stopCam() { clearInterval(tick); stream?.getTracks().forEach(t => t.stop()); stream = null; cues(); watcher = null; $('cue').hidden = true; $('video').srcObject = null; document.body.classList.remove('cam'); $('camtop').hidden = $('shutter').hidden = true; setTimeout(readNext); $('cam').textContent = 'カメラを開始'; $('cam').className = 'go'; $('shot').className = ''; $('shot').disabled = true; $('live').hidden = true; $('camnote').textContent = 'カメラを停止しました。'; draw(); }
+async function shoot(by) {
   if (!stream || shooting) return; shooting = true; const v = $('video'); let b = null;
   try { const c = canvasOf(v.videoWidth, v.videoHeight); c.getContext('2d').drawImage(v, 0, 0); if (window.ImageCapture && !S.light && v.videoWidth < 3000) { try { b = await Promise.race([new ImageCapture(stream.getVideoTracks()[0]).takePhoto(), new Promise((_, n) => setTimeout(n, 2500))]); } catch {} } b ||= await jpeg(c, .95);
     $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'on'; hint('読み取りました'); if (ac) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(.12, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + .1); }
-    add([b], S.mode, { join: true });
+    add([b], S.mode, { join: true, auto: by === 'auto' || by === 'timer' });
   } finally { shooting = false; }
 }
 $('camauto').onclick = () => { S.turn = !S.turn; saveS(); showS(); }; $('camstop').onclick = () => stopCam(); $('camundo').onclick = () => queue.then(drop); $('shot').onclick = $('shutter').onclick = e => { e.stopPropagation(); lastShot = { t: performance.now(), by: 'button' }; due = 0; watcher?.took(closeUp($('video'))); shoot(); }; const drop = () => { const p = pages[pages.length - 1]; if (!p || p.sample) return; mark(); pages = pages.filter(q => q.src !== p.src); cur = pages[pages.length - 1]?.id ?? null; draw(); persist(); say('直前の読み取りを取り消しました'); if (stream) hint('取り消しました。もう一度読み取れます'); };
@@ -282,7 +311,7 @@ function checks() {
 }
 const look = id => { cur = id; orig = false; quad = null; if (!stream) go('page'); draw(); };
 function reorder(d) { const r = checks().find(e => e.doc.all[0].id === d.all[0].id); if (!r) return; mark(); const L = Check.sorted(d.all, r.numbers), i = pages.indexOf(d.all[0]), h = d.all[0]; if (L[0] !== h) { L[0].brk = h.brk; h.brk = false; for (const k of ['name', 'fine']) { L[0][k] = h[k]; delete h[k]; } } pages.splice(i, L.length, ...L); draw(); persist(); say('ページ番号の順に並べ替えました'); }
-function unswap(d) { mark(); const L = d.all, h = L[0], i = pages.indexOf(h); for (let k = 1; k < L.length; k++) if (L[k].src === L[k - 1].src && L[k - 2]?.src !== L[k].src && L[k + 1]?.src !== L[k].src) { [L[k - 1], L[k]] = [L[k], L[k - 1]]; k++; } if (L[0] !== h) { L[0].brk = h.brk; h.brk = false; for (const k of ['name', 'fine']) { L[0][k] = h[k]; delete h[k]; } } pages.splice(i, L.length, ...L); S.rtl = S.rtl ? '' : '1'; saveS(); showS(); draw(); persist(); say('左右を入れ替え、とじ方向の設定も切り替えました'); }
+function unswap(d) { mark(); const L = d.all, h = L[0], i = pages.indexOf(h); for (let k = 1; k < L.length; k++) if (L[k].src === L[k - 1].src && L[k - 2]?.src !== L[k].src && L[k + 1]?.src !== L[k].src) { [L[k - 1], L[k]] = [L[k], L[k - 1]]; k++; } if (L[0] !== h) { L[0].brk = h.brk; h.brk = false; for (const k of ['name', 'fine']) { L[0][k] = h[k]; delete h[k]; } } pages.splice(i, L.length, ...L); S.rtl = (S.rtl === '' ? langOf(h) === 'jpn_vert' : +S.rtl === 1) ? '0' : '1'; saveS(); showS(); draw(); persist(); say('左右を入れ替え、とじ方向の設定も切り替えました'); }
 function drawChecks(R) {
   const b = (t, f, c) => el('button', { textContent: t, onclick: f, className: c || '' }), all = R.flatMap(r => r.open.map(g => [r, g]));
   $('alert').hidden = !all.length || !!quad; if (all.length) { const [, g] = all[all.length - 1]; $('alert').replaceChildren(el('span', { textContent: g.text + (all.length > 1 ? `（ほか${all.length - 1}件）` : '') }), b('確認する', () => { go('out'); draw(); $('checks').scrollIntoView(); })); }
