@@ -13,11 +13,11 @@ function shrink(img, max) {
     const y0 = Math.floor(y * img.h / h), y1 = Math.max(y0 + 1, Math.floor((y + 1) * img.h / h));
     for (let x = 0; x < w; x++) {
       const x0 = Math.floor(x * img.w / w), x1 = Math.max(x0 + 1, Math.floor((x + 1) * img.w / w));
-      let r = 0, g = 0, b = 0, n = 0;
+      let r = 0, g = 0, b = 0, n = 0, gone = 0;
       for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) {
-        const i = (yy * img.w + xx) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++;
+        const i = (yy * img.w + xx) * 4; r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; if (d[i + 3] === 254) gone = 1;
       }
-      const j = (y * w + x) * 4; o.d[j] = r / n; o.d[j + 1] = g / n; o.d[j + 2] = b / n;
+      const j = (y * w + x) * 4; o.d[j] = r / n; o.d[j + 1] = g / n; o.d[j + 2] = b / n; if (gone) o.d[j + 3] = 254;
     }
   }
   return o;
@@ -146,6 +146,7 @@ function remap(img, w, h, map, white) {
     sx = clamp(sx, 0, W - 1.001); sy = clamp(sy, 0, H - 1.001);
     const x0 = sx | 0, y0 = sy | 0, fx = sx - x0, fy = sy - y0, i = (y0 * W + x0) * 4, k = i + (y0 + 1 < H ? W * 4 : 0), e = x0 + 1 < W ? 4 : 0;
     const a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, g = fx * fy;
+    if (d[i + 3] === 254 || d[k + e + 3] === 254) o.d[j + 3] = 254;
     for (let q = 0; q < 3; q++) o.d[j + q] = d[i + q] * a + d[i + e + q] * b + d[k + q] * c + d[k + e + q] * g;
   }
   return o;
@@ -237,16 +238,16 @@ function glyphs(s) {
   for (let y = 0; y < h; y++) { let t = 0; for (let x = 0; x < w; x++) { t += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + t; } }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const a = Math.max(0, x - r), b = Math.min(w, x + r + 1), c = Math.max(0, y - r), e = Math.min(h, y + r + 1), v = (I[e * (w + 1) + b] - I[c * (w + 1) + b] - I[e * (w + 1) + a] + I[c * (w + 1) + a]) / ((b - a) * (e - c));
-    m[y * w + x] = g[y * w + x] < v * 0.86 - 4 ? 1 : 0;
+    m[y * w + x] = g[y * w + x] < v * 0.86 - 4 && s.d[(y * w + x) * 4 + 3] !== 254 ? 1 : 0;
   }
   const { list } = components(m, w, h), big = Math.max(w, h) * 0.05;
   let L = list.filter(c => { const a = c.x1 - c.x0 + 1, b = c.y1 - c.y0 + 1; return c.area >= 5 && Math.max(a, b) >= 4 && Math.max(a, b) < big && Math.min(a, b) >= 2 && c.x0 > 1 && c.y0 > 1 && c.x1 < w - 2 && c.y1 < h - 2; });
   if (L.length < 30) return [];
   // Print has company of its own size on several sides; stains and wood grain do not.
   const size = median(L.map(c => Math.max(c.x1 - c.x0, c.y1 - c.y0) + 1)); L = L.filter(c => Math.max(c.x1 - c.x0, c.y1 - c.y0) + 1 < size * 4.5);
-  const cell = Math.max(8, size * 3), B = new Map(); for (const c of L) { c.x = (c.x0 + c.x1) / 2; c.y = (c.y0 + c.y1) / 2; const k = (c.x / cell | 0) + ',' + (c.y / cell | 0); B.set(k, (B.get(k) || 0) + 1); }
+  const all = L.slice(), cell = Math.max(8, size * 3), B = new Map(); for (const c of L) { c.x = (c.x0 + c.x1) / 2; c.y = (c.y0 + c.y1) / 2; const k = (c.x / cell | 0) + ',' + (c.y / cell | 0); B.set(k, (B.get(k) || 0) + 1); }
   L = L.filter(c => { let n = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) n += B.get((c.x / cell + a | 0) + ',' + (c.y / cell + b | 0)) || 0; return n >= 5; });
-  L.size = size; return L;
+  L.size = size; L.all = all.map(c => { c.x = (c.x0 + c.x1) / 2; c.y = (c.y0 + c.y1) / 2; return c; }); return L;
 }
 
 // Direction of the lines in each part of the page: turn until the rows separate best.
@@ -296,62 +297,138 @@ function edges(L, w, h) {
   const R = rows.filter(r => r.n > 5 && r.x1 - r.x0 > L.size * 8); return { l: margin(R.map(r => [r.x0, r.y]), w, h), r: margin(R.map(r => [r.x1, r.y]), w, h), rows: R };
 }
 
-// Straighten one page. Every step is measured again afterwards and dropped unless the lines really became straighter.
-function straighten(img, o) {
-  const s = shrink(img, 1300), k = img.w / s.w; let L = glyphs(s); if (L.length < 40) return null;
-  const T = transpose(s), LT = glyphs(T); let sh = slopes(L, s.w, s.h); const sv = LT.length ? slopes(LT, T.w, T.h) : [], vert = weigh(sv).sure > weigh(sh).sure * 1.25;
-  const S = vert ? T : s; if (vert) { L = LT; sh = sv; } if (sh.length < 4) return null;
-  const { w, h } = S, first = weigh(slopes(L, w, h, o.bend)); let maps = [], cur = S, now = first, G = L, mean = 0, bent = 0;
-  for (let pass = 0; pass < 4; pass++) {
-    if (pass) { sh = slopes(G, w, h, o.bend); }
-    const rich = sh.length >= 14, f = surface(sh, o.bend && rich ? (pass ? 7 : 4) : 1, rich ? 2 : 1); if (f.used < 4) break; const y = follow(f, w, h), t = f(0, 0), spread = Math.max(...[-0.8, -0.4, 0, 0.4, 0.8].map(x => Math.abs(f(x, 0) - t)));
-    const next = [...maps, y], at = (X, Y) => { for (let i = next.length - 1; i >= 0; i--) Y = next[i](X, Y); return Y; }, im = remap(S, w, h, (X, Y, p) => { p[0] = X; p[1] = at(X, Y); }, true), g = glyphs(im), q = g.length ? slopes(g, w, h, o.bend) : [], n = weigh(q);
-    if (!(n.sure > first.sure * 0.85 && n.bend < now.bend * 0.93)) break; maps = next; cur = im; G = g; now = n; if (!pass) mean = t; bent = Math.max(bent, spread); if (now.bend < 0.004) break;
+/* ---------- the edge of the sheet ---------- */
+// The part of the picture covered with print that stands on paper. Grain in a wooden desk can pass for print.
+function printed(im, L) {
+  const { w, h } = im, z = Math.max(6, Math.round(Math.max(L.size * 1.1, w * 0.012))), gw = Math.ceil(w / z), gh = Math.ceil(h / z), n = gw * gh, top = new Float32Array(n), C = [0, 1, 2].map(() => new Float32Array(n));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = (y / z | 0) * gw + (x / z | 0), i = (y * w + x) * 4, l = lum(im.d, i); if (l > top[j]) { top[j] = l; for (let c = 0; c < 3; c++) C[c][j] = im.d[i + c]; } }
+  const under = c => { const J = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) J.push(clamp((c.y / z | 0) + b, 0, gh - 1) * gw + clamp((c.x / z | 0) + a, 0, gw - 1)); const j = J.sort((p, q) => top[p] - top[q])[4], v = Math.max(12, top[j]); return [v, C[0][j] / v, C[2][j] / v]; };
+  const U = L.map(under), mid = [0, 1, 2].map(q => median(U.map(u => u[q]))), good = L.filter((c, i) => U[i][0] > mid[0] * 0.62 && Math.abs(U[i][1] - mid[1]) < 0.13 && Math.abs(U[i][2] - mid[2]) < 0.17); if (good.length > Math.max(30, L.length * 0.5)) { good.size = L.size; good.all = L.all; L = good; }
+  const q = (a, f) => { const b = Array.from(a).sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(b.length * f))]; }, rows = edges(L, w, h).rows, R = rows.length > 3 ? L.filter(c => rows.some(r => c.x0 >= r.x0 - 1 && c.x1 <= r.x1 + 1 && Math.abs(c.y1 - r.y) < L.size)) : L, K = R.length > L.length * 0.6 ? R : L;
+  // A page with few, widely spaced characters: every single one marks how far the print reaches.
+  if (L.all && L.length < 120) { const B = [Math.min(...L.map(c => c.x0)), Math.min(...L.map(c => c.y0)), Math.max(...L.map(c => c.x1)), Math.max(...L.map(c => c.y1))], r = L.size * 4, all = L.all.filter(c => { if (c.x < B[0] - r || c.y < B[1] - r || c.x > B[2] + r || c.y > B[3] + r) return false; const u = under(c); return u[0] > mid[0] * 0.8 && Math.abs(u[1] - mid[1]) < 0.06 && Math.abs(u[2] - mid[2]) < 0.08; }); return { L, x0: Math.min(...all.map(c => c.x0), B[0]), x1: Math.max(...all.map(c => c.x1), B[2]), y0: Math.min(...all.map(c => c.y0), B[1]), y1: Math.max(...all.map(c => c.y1), B[3]) }; }
+  return { L, x0: q(K.map(c => c.x0), 0.012), x1: q(K.map(c => c.x1), 0.988), y0: q(L.map(c => c.y0), 0.006), y1: q(L.map(c => c.y1), 0.994) };
+}
+// Walk outwards from the print on each side and take the nearest long, unbroken change of tone. Returns for each side points [x, y], and whether an edge was seen.
+function outline(im, core, m, ends) {
+  const { w, h, d } = im, B = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)]; for (let i = 0; i < w * h; i++) for (let c = 0; c < 3; c++) B[c][i] = d[i * 4 + c];
+  const st = Math.max(2, Math.round(Math.max(w, h) / 420)), out = {};
+  const run = (side, box) => {
+    const hor = side === 't' || side === 'b', dir = side === 'l' || side === 't' ? -1 : 1, from = Math.round({ l: core.x0, r: core.x1, t: core.y0, b: core.y1 }[side] + dir * m * 0.45), room = Math.floor((dir < 0 ? from : (hor ? h : w) - 1 - from) / st); if (room < 4) return null;
+    const t0 = hor ? box.x0 : box.y0, t1 = hor ? box.x1 : box.y1, N = Math.max(24, Math.min(110, Math.round((t1 - t0) / (st * 3)))), dt = (t1 - t0) / N, S = room + 1, E = new Float32Array(N * S), V = [0, 1, 2].map(() => new Float32Array(N * S)), lim = new Int32Array(N);
+    for (let j = 0; j < N; j++) { let end = S; for (let s = 0; s < S; s++) { const v = from + dir * s * st; let n = 0, q = [0, 0, 0], off = 0; for (let e = 0; e < 5; e++) for (let g = 0; g < st; g++) { const t = Math.round(t0 + (j + (e + 0.5) / 5) * dt), a = hor ? t : v + dir * g, b = hor ? v + dir * g : t; if (a < 0 || b < 0 || a >= w || b >= h) { off++; continue; } const i = b * w + a; if (d[i * 4 + 3] === 254) { off++; continue; } n++; for (let c = 0; c < 3; c++) q[c] += B[c][i]; } if (off > n) { end = s; break; } for (let c = 0; c < 3; c++) V[c][j * S + s] = q[c] / n; } lim[j] = end; }
+    // Contrast between a narrow band just inside and one just outside; a thin printed rule cancels out, a sheet's edge does not.
+    const K = 4; for (let j = 0; j < N; j++) { const o = j * S; for (let s = 1; s < lim[j]; s++) { let a = [0, 0, 0], b = [0, 0, 0], p = 0, q = 0; for (let k = 1; k <= K; k++) { if (s - k >= 0) { p++; for (let c = 0; c < 3; c++) a[c] += V[c][o + s - k]; } if (s + k - 1 < lim[j]) { q++; for (let c = 0; c < 3; c++) b[c] += V[c][o + s + k - 1]; } } if (!q) continue; const D = [0, 1, 2].map(c => a[c] / p - b[c] / q), l = (a[0] + a[1] + a[2]) / p + 60; let e = (Math.abs(D[0]) + Math.abs(D[1]) + Math.abs(D[2])) / l; if (D[0] + D[1] + D[2] < 0) e *= 0.6; const near = Math.abs(V[1][o + s] - V[1][o + s - 1]) * 3 / l; E[o + s] = Math.min(0.24, e * 0.75 + Math.min(e, near) * 0.5); } if (lim[j] < S || lim[j] === S) E[o + Math.min(S - 1, Math.max(0, lim[j] - 1))] = Math.max(E[o + Math.min(S - 1, Math.max(0, lim[j] - 1))], 0.028); }
+    const path = cap => { const F = new Float32Array(N * S).fill(-1e9), W = new Int16Array(N * S), G = Math.max(2, Math.ceil(dt * 0.45 / st)); for (let j = 0; j < N; j++) for (let s = 0; s < Math.min(cap ? cap[j] : S, Math.max(1, lim[j])); s++) { let b = j ? -1e9 : 0, q = s; if (j) for (let g = -G; g <= G; g++) { const p = s + g; if (p < 0 || p >= S) continue; const v = F[(j - 1) * S + p] - Math.abs(g) * 0.012; if (v > b) { b = v; q = p; } } F[j * S + s] = b + E[j * S + s]; W[j * S + s] = q; } let s = -1, b = -1e8; for (let k = 0; k < S; k++) if (F[(N - 1) * S + k] > b) { b = F[(N - 1) * S + k]; s = k; } if (s < 0) return null; const P = new Array(N); for (let j = N - 1; j >= 0; j--) { P[j] = s; s = W[j * S + s]; } return P; };
+    const rate = P => { let n = 0, a = 0, b = 0, sum = 0, cut = 0; const e = Math.max(2, Math.round(N * 0.05)); for (let j = 0; j < N; j++) { const v = E[j * S + P[j]], out = v <= 0.045 && P[j] >= lim[j] - 2, ok = v > 0.045 || out ? 1 : 0; cut += out; n += ok; sum += v; if (j < e) a += ok; if (j >= N - e) b += ok; } return { all: n / N, mean: sum / N, ends: Math.min(a, b) / e, cut: cut / N }; };
+    // The same clean paper on both sides means a printed line, such as the frame of a table, and not the end of the sheet.
+    const inked = P => { let n = 0, t = 0; for (let j = 0; j < N; j++) { const o = j * S, s = P[j]; if (s >= lim[j] - 3 || E[o + s] <= 0.045) continue; t++; let same = true; for (let c = 0; c < 3 && same; c++) { let a = 0, b = 0; for (let k = 2; k <= 7; k++) { if (s - k >= 0) a = Math.max(a, V[c][o + s - k]); if (s + k < lim[j]) b = Math.max(b, V[c][o + s + k]); } if ((s < 8 ? a - b : Math.abs(a - b)) > Math.max(a, b) * 0.035) same = false; } n += same; } return t > N * 0.3 && n > t * 0.6; };
+    let P = path(null); if (!P) return null; for (let k = 0; k < 3 && inked(P); k++) { P.forEach((s, j) => { for (let q = Math.max(0, s - 4); q <= Math.min(S - 1, s + 4); q++) E[j * S + q] = 0; }); P = path(null); } let R = rate(P);
+    // Desk and paper of one brightness: what remains is the thin dark line between them. Never close to the print, where it would be the frame of a table.
+    if (R.all < 0.6 || R.cut > 0.7) { const E0 = E.slice(); for (let j = 0; j < N; j++) for (let s = Math.max(4, Math.round(m * 2.6 / st)); s + 3 < lim[j]; s++) { const o = j * S + s, l = V[0][o - 3] + V[1][o - 3] + V[2][o - 3] + 60, dip = Math.max(0, Math.min(V[1][o - 3], V[1][o + 3]) - V[1][o]) * 9 / l; E[o] = Math.min(0.24, E[o] + Math.min(0.07, dip * 0.7)); } const Q = path(null), r = Q && rate(Q); if (r && r.all - r.cut > 0.85 && r.ends > 0.6) { P = Q; R = r; } else E.set(E0); }
+    // A nearer edge wins when it is just as unbroken: beyond it lie the pages below, the cover and the desk.
+    for (let k = 0; k < 6; k++) { const Q = path(P.map(s => Math.max(1, s - 4))); if (!Q) break; const r = rate(Q); if (r.all > 0.8 && r.mean > (r.all > 0.86 ? 0.045 : Math.min(0.07, R.mean * 0.75)) && (!ends || r.ends > 0.45) && !inked(Q)) { P = Q; R = r; } else break; }
+    // The search went in coarse steps: settle each point on the steepest change of tone, to a fraction of a dot.
+    const fine = (P, seen) => P.map((s, j) => {
+      const v0 = from + dir * (s - 0.5) * st; if (!seen || E[j * S + s] <= 0.045) return v0; const r = st + 3, a = P[Math.max(0, j - 2)], b = P[Math.min(N - 1, j + 2)], lean = dir * (b - a) * st / ((Math.min(N - 1, j + 2) - Math.max(0, j - 2)) * dt), A = new Float32Array(r * 2 + 3), n = Math.max(3, Math.round(dt)), c = Math.round(v0);
+      for (let q = 0; q < A.length; q++) { let u = 0; for (let e = 0; e < n; e++) { const o = (e + 0.5) / n * dt - dt / 2, t = clamp(Math.round(t0 + (j + 0.5) * dt + o), 0, (hor ? w : h) - 1), z = clamp(c - r - 1 + q + lean * o, 0, (hor ? h : w) - 1.001), i = z | 0, f = z - i, I = hor ? i * w + t : t * w + i, J = hor ? I + w : I + 1; for (let k = 0; k < 3; k++) u += B[k][I] * (1 - f) + B[k][J] * f; } A[q] = u / n; }
+      let top = 0, at = 0; for (let q = 1; q < A.length - 1; q++) { const g = Math.abs(A[q + 1] - A[q - 1]) * (1 - Math.abs(q - r - 1) / (r * 3)); if (g > top) { top = g; at = q; } } if (!at) return v0; let m = 0, z = 0; for (let q = Math.max(1, at - 2); q <= Math.min(A.length - 2, at + 2); q++) { const g = Math.abs(A[q + 1] - A[q - 1]); m += g; z += g * q; } return c - r - 1 + (m ? z / m : at);
+    });
+    const seen = R.all > 0.55 || (R.all > 0.42 && R.mean > 0.08); if (!seen) P = P.map((_, j) => Math.max(0, lim[j] - 1));
+    return { seen, open: !seen || R.cut > 0.25, rate: R, ok: P.map((s, j) => E[j * S + s] > 0.045), P: fine(P, seen).map((v, j) => { const t = t0 + (j + 0.5) * dt; return hor ? [t, v] : [v, t]; }) };
+  };
+  const gap = m * 1.5; let box = { x0: Math.max(0, core.x0 - gap), x1: Math.min(w - 1, core.x1 + gap), y0: Math.max(0, core.y0 - gap), y1: Math.min(h - 1, core.y1 + gap) };
+  for (let it = 0; it < 2; it++) { for (const s of 'lrtb') out[s] = run(s, box); const at = (s, i, f, v) => out[s] ? f(...out[s].P.map(p => p[i])) : v, md = (...a) => median(a); box = { x0: at('l', 0, md, box.x0), x1: at('r', 0, md, box.x1), y0: at('t', 1, md, box.y0), y1: at('b', 1, md, box.y1) }; ends = true; const ix = (box.x1 - box.x0) * 0.025, iy = (box.y1 - box.y0) * 0.025; box = { x0: box.x0 + ix, x1: box.x1 - ix, y0: box.y0 + iy, y1: box.y1 - iy }; }
+  return out;
+}
+
+/* ---------- curved and slanted lines ---------- */
+// Local directions along an edge of the sheet, as further witnesses beside the print.
+function edgeSlopes(o, hor, w, h) {
+  if (!o || !o.seen) return []; const P = o.P, S = [], n = Math.max(6, Math.round(P.length / 14)); for (let i = 0; i + n <= P.length; i += Math.max(1, n >> 1)) { const Q = P.slice(i, i + n), k = o.ok.slice(i, i + n).filter(Boolean).length; if (k < n * 0.7) continue; const t = Q.map(p => p[hor ? 0 : 1]), v0 = Q.map(p => p[hor ? 1 : 0]), ts = (() => { const A = []; for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) A.push((v0[j] - v0[i]) / (t[j] - t[i])); return median(A); })(), c0 = median(v0.map((v, i) => v - ts * t[i])), tol = Math.max(1, median(v0.map((v, i) => Math.abs(v - ts * t[i] - c0))) * 2.5), v = v0.map((v, i) => Math.abs(v - ts * t[i] - c0) > tol ? ts * t[i] + c0 : v), mt = t.reduce((a, b) => a + b) / n, mv = v.reduce((a, b) => a + b) / n; let a = 0, b = 0; for (let j = 0; j < n; j++) { a += (t[j] - mt) * (v[j] - mv); b += (t[j] - mt) ** 2; } S.push({ x: (hor ? mt : mv) / w * 2 - 1, y: (hor ? mv : mt) / h * 2 - 1, a: a / b, c: 7, e: true }); }
+  return S;
+}
+// Everything known about the two directions of the page, as slopes: dy/dx of level lines and dx/dy of uprights.
+function directions(small, big, L, fine) {
+  const { w, h } = small, q = big.w / w, D = strokes(big, L, q), T = transpose(small), LT = glyphs(T), mv = (S, m) => S.map(e => ({ x: e.X / big.w * 2 - 1, y: e.Y / big.h * 2 - 1, a: e.a, c: e.c * m, k: true })), lh = slopes(L, w, h, fine), lv = LT.length ? slopes(LT, h, w, fine) : [], a = weigh(lh).sure, b = weigh(lv).sure;
+  const vert = b > a * 1.25, lines = vert ? lv.map(e => ({ x: e.y, y: e.x, a: e.a, c: e.c })) : lh;
+  return { vert, H: mv(D.h, vert ? 1 : 0.5).concat(vert ? [] : lines), V: mv(D.v, vert ? 0.5 : 1).concat(vert ? lines : []), n: lines.length, sure: Math.max(a, b) };
+}
+const off = (S, f) => { let t = 0, n = 0; for (const s of S) { const e = Math.min(0.12, Math.abs(s.a - (f ? f(s.x, s.y) : 0))); t += e * s.c; n += s.c; } return n ? t / n : 0; };
+// A page bends like a rolled sheet: across it any smooth profile, along it a change in proportion to the height. Fitted as two chains of short straight pieces.
+function rolled(S, n, stiff) {
+  const m = n * 2, hat = x => { const u = clamp((x + 1) / 2, 0, 1) * (n - 1), i = Math.min(n - 2, u | 0); return [i, u - i]; }; let W = S.map(s => s.c), c = new Array(m).fill(0);
+  for (let it = 0; it < 12; it++) {
+    const A = Array.from({ length: m }, () => new Array(m).fill(0)), b = new Array(m).fill(0); let tot = 0;
+    S.forEach((s, k) => { if (!W[k]) return; tot += W[k]; const [i, u] = hat(s.x), R = [[i, 1 - u], [i + 1, u], [n + i, (1 - u) * s.y], [n + i + 1, u * s.y]]; for (const [p, v] of R) { b[p] += W[k] * v * s.a; for (const [q, w] of R) A[p][q] += W[k] * v * w; } });
+    const l = tot * stiff; for (const o of [0, n]) for (let i = 1; i < n - 1; i++) { const v = [[o + i - 1, 1], [o + i, -2], [o + i + 1, 1]], g = l * (i < 3 || i > n - 4 ? 0.35 : 1); for (const [p, a] of v) for (const [q, e] of v) A[p][q] += g * a * e; } for (let i = 0; i < m; i++) A[i][i] += tot * (i < n ? 1e-6 : 1e-4); c = solve(A, b);
+    const f = s => { const [i, u] = hat(s.x); return c[i] * (1 - u) + c[i + 1] * u + (c[n + i] * (1 - u) + c[n + i + 1] * u) * s.y; }, e = S.map(s => Math.abs(f(s) - s.a)), k = Math.max(it < 5 ? 0.06 : 0.025, median(e) * 1.6) * 3; W = S.map((s, i) => e[i] < k ? s.c * (1 - (e[i] / k) ** 2) ** 2 : 0);
   }
-  if (!maps.length) { maps = [(X, Y) => Y]; }
-  // Uprights: the sides of the text block, else a plain turn by the same angle.
-  const E = edges(G, w, h), my = h / 2; let bl = null, br = null; if (E.l) bl = E.l.b; if (E.r) br = E.r.b; const turn = -mean; if (bl === null && br === null) bl = br = turn; else { if (bl !== null && Math.abs(bl - turn) > 0.22) bl = null; if (br !== null && Math.abs(br - turn) > 0.22) br = null; bl ??= br ?? turn; br ??= bl; if (Math.abs(bl - br) > 0.16) bl = br = (bl + br) / 2; }
-  const xl = E.l ? E.l.a + E.l.b * my : w * 0.12, xr = E.r ? E.r.a + E.r.b * my : w * 0.88, over = Math.max(1, xr - xl), X = (x, y) => { const t = (x - xl) / over; return x + (bl + (br - bl) * clamp(t, -0.3, 1.3)) * (y - my); };
-  const at = (x, y, p) => { const a = X(x, y); let b = y; for (let i = maps.length - 1; i >= 0; i--) b = maps[i](a, b); p[0] = a; p[1] = b; };
-  if (first.bend < 0.004 && Math.abs(bl) < 0.004 && Math.abs(br) < 0.004) return { vert, same: true, notes: [], S, L, k, at: (x, y, p) => { p[0] = x; p[1] = y; }, w, h };
-  const notes = []; if (Math.abs(mean) > 0.005) notes.push('傾き ' + (Math.abs(mean) * 180 / Math.PI).toFixed(1) + '°'); if (bent > 0.02) notes.push('湾曲補正'); else if (!notes.length) notes.push('ゆがみ補正');
-  return { vert, notes, S, k, at, w, h, before: first, after: now };
+  const g = (x, o) => { const [i, u] = hat(x); return c[o + i] * (1 - u) + c[o + i + 1] * u; }, f = (x, y) => clamp(g(x, 0) + g(x, n) * clamp(y, -1.15, 1.15), -0.8, 0.8); f.grow = x => g(x, n); return f;
 }
-
-// How far the sheet reaches beyond the print: stop at the desk, the fold or the edge of the page, never inside the text.
-function sheetBox(im, L, pad) {
-  const { w, h } = im, g0 = grayOf(im), z = Math.max(6, Math.round(Math.max(L.size * 1.3, w * 0.014))), gw = Math.ceil(w / z), gh = Math.ceil(h / z), top = new Float32Array(gw * gh);
-  // Brightness of the paper itself: the lightest spot of each small block, so that large letters and rules do not look like an edge.
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = (y / z | 0) * gw + (x / z | 0); if (g0[y * w + x] > top[j]) top[j] = g0[y * w + x]; }
-  const rows = edges(L, w, h).rows.filter(r => r.n > 7); if (rows.length > 3) L = Object.assign(L.filter(c => rows.some(r => c.x0 >= r.x0 - 1 && c.x1 <= r.x1 + 1 && Math.abs(c.y1 - r.y) < L.size)), { size: L.size }); const q = (a, f) => { const b = Array.from(a).sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(b.length * f))]; }, xs = L.map(c => c.x0), xe = L.map(c => c.x1), ys = L.map(c => c.y0), ye = L.map(c => c.y1), b = { x0: Math.min(...xs), x1: Math.max(...xe), y0: Math.min(...ys), y1: Math.max(...ye) };
-  const core = { x0: q(xs, 0.012), x1: q(xe, 0.988), y0: q(ys, 0.006), y1: q(ye, 0.994) }; const m = Math.round(L.size * 1.2);
-  const line = (v, p, across) => { const A = across ? core.y0 : core.x0, B = across ? core.y1 : core.x1, a = []; for (let i = 1; i < 60; i++) { const t = Math.round(A + (B - A) * i / 60), x = across ? v : t, y = across ? t : v; if (x >= 0 && y >= 0 && x < w && y < h) a.push(top[(y / z | 0) * gw + (x / z | 0)]); } return a; };
-  // The sheet ends where the brightness changes along most of its side and does not change back, as it does after a printed rule.
-  const go = (from, dir, across) => {
-    const lim = across ? w : h, step = Math.max(2, Math.round(lim / 260)), end = lim - 1, back = Math.round(lim * 0.03), at = v => line(clamp(v, 0, end), 0, across); let v = from + dir * m;
-    const differs = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > Math.max(a[i], b[i]) * 0.17) n++; return n / (a.length || 1); };
-    while (v > 0 && v < end) { const a = at(v - dir * Math.min(back, Math.abs(v - from) - m * 0.5)), far = v + dir * step * 3; if (differs(a, at(v)) > 0.5 && (far < 0 || far > end || (differs(a, at(far)) > 0.5 && differs(a, at(v + dir * step * 5)) > 0.5))) return v - dir * step; v += dir * step; }
-    return clamp(v, 0, end); };
-  const r = { x0: go(core.x0, -1, true), x1: go(core.x1, 1, true), y0: go(core.y0, -1, false), y1: go(core.y1, 1, false) };
-  // Stray print between the block and the edge (page numbers, notes) stays in.
-  return { x0: Math.max(0, Math.min(r.x0, core.x0 - m)), x1: Math.min(w - 1, Math.max(r.x1, core.x1 + m)), y0: Math.max(0, Math.min(r.y0, core.y0 - m)), y1: Math.min(h - 1, Math.max(r.y1, core.y1 + m)), core };
+// The paper is longer than it looks where it slopes away from the camera, as it does next to the spine. Returns where in the picture each step along the paper lies.
+function unroll(f, w, h, eye) {
+  const N = 160, d = w / N, G = [0]; for (let i = 0; i < N; i++) G.push(G[i] + clamp(f.grow((i + 0.5) / N * 2 - 1), -0.7, 0.7) * 2 / h * d); const mid = median(G), s = G.map(v => Math.exp(v - mid)), X = s.map((v, i) => (i * d - eye.x) / v), Z = s.map(v => eye.f * (1 - 1 / v)), L = [0]; for (let i = 0; i < N; i++) L.push(L[i] + clamp(Math.hypot(X[i + 1] - X[i], Z[i + 1] - Z[i]), d * 0.75, d * 2.4));
+  const c = L[N >> 1]; return X => { const t = X - w / 2 + c; if (t <= 0) return t; if (t >= L[N]) return w + t - L[N]; let a = 0, b = N; while (b - a > 1) { const m = a + b >> 1; if (L[m] <= t) a = m; else b = m; } return (a + (t - L[a]) / (L[b] - L[a])) * d; };
 }
+function invert(at, x, y, p) { let X = x, Y = y; for (let i = 0; i < 12; i++) { at(X, Y, p); const a = x - p[0], b = y - p[1]; X += a; Y += b; if (Math.abs(a) + Math.abs(b) < 0.02) break; } p[0] = X; p[1] = Y; return p; }
 
-// Straighten and cut out in a single resampling of the original picture.
+// Slivers of desk, cover or shadow left along the rim of the cut-out: dark patches that touch the rim and stay close to it.
+function sweep(im, seen) {
+  const s = shrink(im, 900), { w, h } = s, g = grayOf(s), f = im.w / w, r = Math.max(8, Math.round(Math.min(w, h) * 0.035)), m = new Uint8Array(w * h), H = []; for (let y = r; y < h - r; y += 5) for (let x = r; x < w - r; x += 5) H.push(g[y * w + x]); H.sort((a, b) => a - b); const t = (H[Math.floor(H.length * 0.7)] || 200) * 0.7, gone = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const X = Math.min(im.w - 1, Math.round(x * f)), Y = Math.min(im.h - 1, Math.round(y * f)), e = Math.min(seen.l ? x : w, seen.t ? y : h, seen.r ? w - 1 - x : w, seen.b ? h - 1 - y : h); if (im.d[(Y * im.w + X) * 4 + 3] === 254) gone[y * w + x] = 1; if (e < r * 1.6 && (g[y * w + x] < t || gone[y * w + x])) m[y * w + x] = 1; }
+  const { lab, list } = components(m, w, h), bad = new Set(list.filter(c => { if (c.x0 > 1 && c.y0 > 1 && c.x1 < w - 2 && c.y1 < h - 2) return false; const L = seen.l && c.x1 < r, R = seen.r && c.x0 > w - r, T = seen.t && c.y1 < r, B = seen.b && c.y0 > h - r; if (L || R || T || B) return true; return false; }).map(c => c.id)), rim = new Set(list.filter(c => (seen.l && c.x0 <= 1) || (seen.t && c.y0 <= 1) || (seen.r && c.x1 >= w - 2) || (seen.b && c.y1 >= h - 2)).map(c => c.id)), k = new Uint8Array(w * h);
+  // A patch running round a corner reaches far along both sides, yet nowhere goes deep.
+  const deep = new Set(); for (let i = 0; i < k.length; i++) if (lab[i] && rim.has(lab[i]) && !gone[i]) { const x = i % w, y = i / w | 0; if (Math.min(x, y, w - 1 - x, h - 1 - y) > r) deep.add(lab[i]); }
+  let n = 0; for (let i = 0; i < k.length; i++) if (lab[i] && !gone[i] && (bad.has(lab[i]) || (rim.has(lab[i]) && !deep.has(lab[i])))) { k[i] = 1; n++; } if (!n) return; const K = morph(k, w, h, 2, true);
+  for (let y = 0; y < im.h; y++) for (let x = 0; x < im.w; x++) if (K[Math.min(h - 1, y / f | 0) * w + Math.min(w - 1, x / f | 0)]) im.d[(y * im.w + x) * 4 + 3] = 254;
+}
+// A cut-out by its four corners: take off what is not paper along each side, line by line.
+function tidy(im) {
+  const { w, h } = im, g = grayOf(im), a = []; for (let y = h * 0.2 | 0; y < h * 0.8; y += 3) for (let x = w * 0.2 | 0; x < w * 0.8; x += 3) a.push(g[y * w + x]); a.sort((p, q) => p - q); const t = (a[a.length * 0.7 | 0] || 200) * 0.8;
+  const run = (n, len, at) => { let e = 0; const max = Math.round(n * 0.07); for (let i = 0; i < max; i++) { let c = 0; for (let j = 0; j < len; j += 2) if (g[at(i, j)] < t) c++; if (c > len / 2 * 0.12) e = i + 1; else if (c < len / 2 * 0.03) break; } return e ? e + 1 : 0; };
+  const l = run(w, h, (i, j) => j * w + i), r = run(w, h, (i, j) => j * w + w - 1 - i), u = run(h, w, (i, j) => i * w + j), d = run(h, w, (i, j) => (h - 1 - i) * w + j), o = l + r + u + d ? crop(im, l, u, w - l - r, h - u - d) : im; sweep(o, { l: true, r: true, t: true, b: true }); return o;
+}
+// A map worked out at the corners of a fine mesh, and between them by proportion. Same picture scaled by k on both sides.
+function mesh(at, x0, y0, bw, bh, k) {
+  const n = 80, C = new Float32Array((n + 1) * (n + 1) * 2), p = [0, 0], a = n / (bw * k), b = n / (bh * k); for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { at(x0 + bw * i / n, y0 + bh * j / n, p); C[(j * (n + 1) + i) * 2] = p[0] * k; C[(j * (n + 1) + i) * 2 + 1] = p[1] * k; }
+  return (x, y, q) => { const X = Math.min(n - 0.001, x * a), Y = Math.min(n - 0.001, y * b), i = X | 0, j = Y | 0, u = X - i, v = Y - j, z = (j * (n + 1) + i) * 2, t = z + (n + 1) * 2; q[0] = (C[z] * (1 - u) + C[z + 2] * u) * (1 - v) + (C[t] * (1 - u) + C[t + 2] * u) * v; q[1] = (C[z + 1] * (1 - u) + C[z + 3] * u) * (1 - v) + (C[t + 1] * (1 - u) + C[t + 3] * u) * v; };
+}
+// Straighten one page and cut it out, in a single resampling of the picture given.
 function flat(img, o) {
-  const r = straighten(img, o); if (!r) return null; const { S, w, h, k, vert } = r, small = remap(S, w, h, r.at), L = glyphs(small); if (L.length < 30) return null;
-  const b = o.crop ? sheetOnly(small, L) : { x0: 0, y0: 0, x1: w - 1, y1: h - 1 }, bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1, W = Math.round(bw * k), H = Math.round(bh * k), n = 64, C = new Float32Array((n + 1) * (n + 1) * 2), p = [0, 0];
-  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { r.at(b.x0 + bw * i / n, b.y0 + bh * j / n, p); C[(j * (n + 1) + i) * 2] = p[0] * k; C[(j * (n + 1) + i) * 2 + 1] = p[1] * k; }
-  const look = (x, y, q) => { const a = Math.min(n - 0.001, x * n), e = Math.min(n - 0.001, y * n), i = a | 0, j = e | 0, u = a - i, v = e - j, z = (j * (n + 1) + i) * 2, t = z + (n + 1) * 2; for (let c = 0; c < 2; c++) q[c] = (C[z + c] * (1 - u) + C[z + 2 + c] * u) * (1 - v) + (C[t + c] * (1 - u) + C[t + 2 + c] * u) * v; };
-  const im = vert ? remap(img, H, W, (x, y, q) => { look(y / W, x / H, q); const t = q[0]; q[0] = q[1]; q[1] = t; }) : remap(img, W, H, (x, y, q) => look(x / W, y / H, q));
-  if (o.crop) {
-    r.notes.push('切り出し'); const c = b.core, pad = L.size, fx = bw / W, fy = bh / H, tb = new Float32Array(W * 2); for (let x = 0; x < W; x++) { const X = b.x0 + x * fx, mid = X > c.x0 - pad && X < c.x1 + pad; tb[x * 2] = mid ? Math.min(b.E.t(X), c.y0 - pad) : b.E.t(X); tb[x * 2 + 1] = mid ? Math.max(b.E.b(X), c.y1 + pad) : b.E.b(X); }
-    // The desk beyond the four sides becomes blank.
-    for (let y = 0; y < H; y++) { const Y = b.y0 + y * fy, mid = Y > c.y0 - pad && Y < c.y1 + pad, lo = mid ? Math.min(b.E.l(Y), c.x0 - pad) : b.E.l(Y), hi = mid ? Math.max(b.E.r(Y), c.x1 + pad) : b.E.r(Y); for (let x = 0; x < W; x++) { const X = b.x0 + x * fx; if ((X < lo || X > hi || Y < tb[x * 2] || Y > tb[x * 2 + 1]) && !(X > b.lo[Y | 0] && X < b.hi[Y | 0])) im.d[(vert ? x * im.w + y : y * im.w + x) * 4 + 3] = 0; } }
-    for (let j = 3; j < im.d.length; j += 4) if (!im.d[j]) im.d[j] = 254;
+  const s = shrink(img, 1300), { w, h } = s, k = img.w / w, L0 = glyphs(s); if (L0.length < 40) return null; const big = shrink(img, 1700), kb = big.w / w; let core = printed(s, L0), O = o.crop ? outline(s, core, L0.size) : {}, L = core.L;
+  let maps = [], D = directions(s, big, L, true), first = null, now = null, cur = s, tilt = 0, bent = 0, was = 1; const p = [0, 0], back = (at, Q) => Q && ({ ...Q, P: Q.P.map(([x, y]) => { invert(at, x, y, p); return [p[0], p[1]]; }) });
+  const chain = M => (x, y, q) => { q[0] = x; q[1] = y; for (let i = M.length - 1; i >= 0; i--) M[i](q[0], q[1], q); };
+  let E = O, vert = o.vert ?? D.vert;
+  for (let pass = 0; pass < 4; pass++) {
+    let H = D.H.concat(edgeSlopes(E.t, true, w, h), edgeSlopes(E.b, true, w, h)), V = D.V.concat(edgeSlopes(E.l, false, w, h), edgeSlopes(E.r, false, w, h));
+    // Handwriting leans by habit. When strokes stand askew to their own lines and no edge of the sheet bears them out, go by the lines alone.
+    { const along = D.vert ? V : H, across = D.vert ? H : V, md = S => S.length ? median(S.map(e => e.a)) : null, a = md(along.filter(e => !e.k && !e.e)), b = md(across.filter(e => e.k)), c = md(across.filter(e => e.e)); if (a !== null && b !== null && Math.abs(a + b) > 0.035 && (c === null || Math.abs(b - c) > Math.abs(a + b) * 0.5)) { const keep = across.filter(e => !e.k), all = along.filter(e => !e.k); for (const x of [-0.7, 0, 0.7]) for (const y of [-0.7, 0, 0.7]) if (c === null) keep.push({ x, y, a: -a, c: 4 }); if (D.vert) { H = keep; V = all; } else { V = keep; H = all; } } } if (H.length + V.length < 6) break; const sureOf = S => { const a = S.filter(e => !e.k); return off(a.length > 5 ? a : S); }, cost = sureOf(H) + sureOf(V); if (!pass) first = now = cost; else { if (cost > now * 0.985) { maps.pop(); break; } now = cost; } if (cost < 0.004 || pass === 3 || (pass > 1 && cost > was * 0.93)) break; was = cost;
+    const rich = H.length > 24 && o.bend !== false, f = rich ? rolled(H, o.bend === 'soft' ? 9 : 17, o.bend === 'soft' ? 0.02 : 0.002) : H.length > 3 ? surface(H, 1, 1) : () => 0, g = V.length > 3 ? surface(V, V.length > 14 ? 3 : 1, V.length > 24 ? 2 : 1) : () => 0;
+    if (!pass) { tilt = (f(0, 0) - g(0, 0)) / 2; bent = Math.max(...[-0.8, -0.4, 0.4, 0.8].map(x => Math.abs(f(x, 0) - f(0, 0)))); }
+    const open = !pass && rich && bent > 0.03 ? unroll(f, w, h, { x: (o.eye?.x ?? img.w / 2) / k, f: (o.eye?.f ?? Math.max(img.w, img.h) * 0.75) / k }) : X => X, fy = follow(f, w, h), gx = follow((a, b) => g(b, a), h, w); maps.push((X0, Y, q) => { const X = open(X0); let x = X, y = Y; for (let i = 0; i < 4; i++) { x = gx(y, X); y = fy(x, Y); } q[0] = x; q[1] = y; });
+    const at = chain(maps), tab = mesh(at, 0, 0, w, h, 1), tb = mesh(at, 0, 0, w, h, kb); cur = remap(s, w, h, tab); const cb = remap(big, big.w, big.h, tb), G = glyphs(cur); if (G.length < 30) { maps.pop(); break; } D = directions(cur, cb, G, true); E = Object.fromEntries(Object.entries(O).map(([e, Q]) => [e, back(at, Q)]));
   }
-  return { im, notes: r.notes, info: r };
+  const at = chain(maps);
+  // Once everything is straight the edge of the sheet is easier to see: look again.
+  if (o.crop) { E = Object.fromEntries(Object.entries(O).map(([e, Q]) => [e, back(at, Q)])); if (maps.length) { const im = remap(s, w, h, mesh(at, 0, 0, w, h, 1)), G = glyphs(im), again = G.length > 30 ? outline(im, printed(im, G), G.size, true) : {}; for (const e of 'lrtb') if (again[e]?.seen && !(again[e].open && E[e] && !E[e].open)) E[e] = again[e]; } }
+  // The print, where it now lies, always stays.
+  const K = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9 }, xs = [], ys = []; for (const c of L) { invert(at, c.x, c.y, p); xs.push(p[0]); ys.push(p[1]); } xs.sort((a, b) => a - b); ys.sort((a, b) => a - b); const qt = (a, f) => a[Math.min(a.length - 1, a.length * f | 0)], m = L.size * 0.9; K.x0 = qt(xs, 0.01) - m; K.x1 = qt(xs, 0.99) + m; K.y0 = qt(ys, 0.004) - m; K.y1 = qt(ys, 0.996) + m;
+  const box = { x0: 0, y0: 0, x1: w - 1, y1: h - 1 }, notes = [], line = {}; const ins = Math.max(1.5, Math.max(w, h) * 0.0025);
+  if (o.crop) {
+    for (const e of 'lrtb') { const Q = E[e]; if (!Q) continue; const hor = e === 't' || e === 'b', out = e === 'l' || e === 't' ? -1 : 1, T = Q.P.map(q => q[hor ? 0 : 1]), U = Q.P.map(q => q[hor ? 1 : 0]), smooth = U.map((_, i) => median(U.slice(Math.max(0, i - 3), i + 4)) - out * (Q.open ? 0 : ins)); line[e] = v => { if (v <= T[0]) return smooth[0]; let i = 1; while (i < T.length - 1 && T[i] < v) i++; const u = clamp((v - T[i - 1]) / (T[i] - T[i - 1] || 1), 0, 1); return smooth[i - 1] * (1 - u) + smooth[i] * u; }; const z = smooth.slice().sort((a, b) => a - b), v = Q.open ? z[out < 0 ? 0 : z.length - 1] : z[Math.round((z.length - 1) * (out < 0 ? 0.12 : 0.88))]; if (Q.open) delete line[e]; box[{ l: 'x0', r: 'x1', t: 'y0', b: 'y1' }[e]] = v; }
+    box.x0 = clamp(Math.min(box.x0, K.x0), -w * 0.3, w - 1); box.x1 = clamp(Math.max(box.x1, K.x1), 1, w * 1.3); box.y0 = clamp(Math.min(box.y0, K.y0), -h * 0.1, h - 1); box.y1 = clamp(Math.max(box.y1, K.y1), 1, h * 1.1); notes.push('切り出し');
+  }
+  const bw = box.x1 - box.x0, bh = box.y1 - box.y0, W = Math.round(bw * k), Hh = Math.round(bh * k), im = remap(img, W, Hh, mesh(at, box.x0, box.y0, bw, bh, k));
+  if (o.crop) { // What little lies beyond the curved edges becomes blank.
+    const lo = new Float32Array(Hh), hi = new Float32Array(Hh), tp = new Float32Array(W), bt = new Float32Array(W); for (let y = 0; y < Hh; y++) { const Y = box.y0 + y / k, on = Y > K.y0 && Y < K.y1; lo[y] = line.l ? (on ? Math.min(line.l(Y), K.x0) : line.l(Y)) : -1e9; hi[y] = line.r ? (on ? Math.max(line.r(Y), K.x1) : line.r(Y)) : 1e9; } for (let x = 0; x < W; x++) { const X = box.x0 + x / k, on = X > K.x0 && X < K.x1; tp[x] = line.t ? (on ? Math.min(line.t(X), K.y0) : line.t(X)) : -1e9; bt[x] = line.b ? (on ? Math.max(line.b(X), K.y1) : line.b(X)) : 1e9; }
+    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const X = box.x0 + x / k, Y = box.y0 + y / k; if (X < lo[y] || X > hi[y] || Y < tp[x] || Y > bt[x]) im.d[(y * W + x) * 4 + 3] = 254; }
+  }
+  if (o.crop) sweep(im, { l: E.l && !E.l.open, r: E.r && !E.r.open, t: E.t && !E.t.open, b: E.b && !E.b.open });
+  if (Math.abs(tilt) > 0.005) notes.unshift('傾き ' + (Math.abs(tilt) * 180 / Math.PI).toFixed(1) + '°'); if (maps.length && bent > 0.02) notes.push('湾曲補正'); else if (maps.length && Math.abs(tilt) <= 0.005) notes.push('ゆがみ補正');
+  return { im, notes, info: { vert, first, now, E, O, core, passes: maps.length } };
 }
+
 
 function eraseFingers(img) {
   const s = shrink(img, 700), { w, h } = s, paper = paperColour(s); let m = skinMask(s, paper);
@@ -474,51 +551,73 @@ function survey(img) {
   out.size = L.size / Math.max(s.w, s.h); return out;
 }
 
-// White out everything beyond the sheet and say how far the sheet reaches. Works outward from the print, so print is never lost.
-function sheetOnly(im, L) {
-  const { w, h } = im, z = Math.max(6, Math.round(Math.max(L.size * 1.1, w * 0.012))), gw = Math.ceil(w / z), gh = Math.ceil(h / z), n = gw * gh, top = new Float32Array(n), C = [0, 1, 2].map(() => new Float32Array(n));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const j = (y / z | 0) * gw + (x / z | 0), i = (y * w + x) * 4, l = lum(im.d, i); if (l > top[j]) { top[j] = l; for (let c = 0; c < 3; c++) C[c][j] = im.d[i + c]; } }
-  // Grain in a wooden desk can pass for print: only marks standing on paper count.
-  const under = c => { const J = []; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) J.push(clamp((c.y / z | 0) + b, 0, gh - 1) * gw + clamp((c.x / z | 0) + a, 0, gw - 1)); const j = J.sort((p, q) => top[p] - top[q])[4], v = Math.max(12, top[j]); return [v, C[0][j] / v, C[2][j] / v]; };
-  const U = L.map(under), mid = [0, 1, 2].map(q => median(U.map(u => u[q]))), good = L.filter((c, i) => U[i][0] > mid[0] * 0.62 && Math.abs(U[i][1] - mid[1]) < 0.13 && Math.abs(U[i][2] - mid[2]) < 0.17); if (good.length > Math.max(30, L.length * 0.5)) { good.size = L.size; L = good; }
-  const b = sheetBox(im, L), k = b.core;
-  const gx0 = k.x0 / z | 0, gx1 = Math.min(gw - 1, k.x1 / z | 0), gy0 = k.y0 / z | 0, gy1 = Math.min(gh - 1, k.y1 / z | 0), on = new Uint8Array(n), q = [], tone = j => { const m = Math.max(12, top[j]); return [C[0][j] / m, C[2][j] / m]; };
-  const ref = median(Array.from(top).filter((v, j) => { const x = j % gw, y = j / gw | 0; return x >= gx0 && x <= gx1 && y >= gy0 && y <= gy1; })), hue = [0, 1].map(c => { const a = []; for (let y = gy0; y <= gy1; y++) for (let x = gx0; x <= gx1; x++) a.push(tone(y * gw + x)[c]); return median(a); });
-  for (let y = gy0; y <= gy1; y++) for (let x = gx0; x <= gx1; x++) { on[y * gw + x] = 1; q.push(y * gw + x); }
-  while (q.length) { const j = q.pop(), x = j % gw, y = j / gw | 0; for (const [a, e] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (a < 0 || e < 0 || a >= gw || e >= gh) continue; const i = e * gw + a; if (on[i]) continue; const t = tone(i), from = Math.min(ref, Math.max(top[j], ref * 0.5)); if (top[i] < from * 0.89 || top[i] < ref * 0.52 || Math.abs(t[0] - hue[0]) > 0.1 || Math.abs(t[1] - hue[1]) > 0.14) continue; on[i] = 1; q.push(i); } }
-  // Each side is one smooth line through where the paper ends; a finger or a stain sticking out does not move it. Pictures inside stay.
-  const open = Math.max(1, Math.round(Math.min(gw, gh) * 0.03)), O = morph(morph(on, gw, gh, open, false), gw, gh, open, true), S = { l: [[], []], r: [[], []], t: [[], []], b: [[], []] }, put = (e, a, v) => { S[e][0].push(a * z + z / 2); S[e][1].push(v); };
-  for (let y = 0; y < gh; y++) { let a = -1, e = -1; for (let x = 0; x < gw; x++) if (O[y * gw + x]) { if (a < 0) a = x; e = x; } if (a >= 0 && e - a > (gx1 - gx0) * 0.6) { put('l', y, a * z); put('r', y, (e + 1) * z); } }
-  for (let x = 0; x < gw; x++) { let a = -1, e = -1; for (let y = 0; y < gh; y++) if (O[y * gw + x]) { if (a < 0) a = y; e = y; } if (a >= 0 && e - a > (gy1 - gy0) * 0.6) { put('t', x, a * z); put('b', x, (e + 1) * z); } }
-  const side = (e, lim, out) => { const f = S[e][0].length > 8 && polyfit(S[e][0], S[e][1], 2), far = median(S[e][1]); if (!S[e][0].length) return () => out < 0 ? 0 : lim; const at = f || (() => far); return far < z * 1.5 && out < 0 ? () => 0 : far > lim - z * 1.5 && out > 0 ? () => lim : v => at(v) - out * z * 1.05; };
-  const E = { l: side('l', w, -1), r: side('r', w, 1), t: side('t', h, -1), b: side('b', h, 1) }, span = (f, a, b, pick) => pick(...[0, 1, 2, 3, 4, 5, 6].map(i => f(a + (b - a) * i / 6)));
-  let box = { x0: clamp(span(E.l, k.y0, k.y1, Math.min), 0, w), x1: clamp(span(E.r, k.y0, k.y1, Math.max), 0, w - 1), y0: clamp(span(E.t, k.x0, k.x1, Math.min), 0, h), y1: clamp(span(E.b, k.x0, k.x1, Math.max), 0, h - 1) };
-  // The block of pages under this one shows as several long lines side by side: end the sheet at the first.
-  const g = grayOf(im), lines = x => { let c = 0, t = 0; for (let y = Math.round(k.y0); y < k.y1; y += 3) { t++; for (let d = 0; d < 7; d++) { const X = clamp(x + d, 6, w - 7), v = g[y * w + X]; if (v < g[y * w + X - 5] * 0.955 && v < g[y * w + X + 5] * 0.955) { c++; break; } } } return c / t; };
-  for (const dir of [-1, 1]) { const from = Math.round((dir < 0 ? k.x0 - 7 : k.x1) + dir * L.size * 1.2), end = dir < 0 ? box.x0 : box.x1 - 7; let first = null, hits = 0; for (let x = from; dir < 0 ? x > end : x < end; x += dir * 7) { if (lines(x) > 0.5) { first ??= x; hits++; } else if (first !== null && Math.abs(x - first) > w * 0.07) { if (hits < 3) { first = null; hits = 0; } else break; } } if (hits >= 3) { if (dir < 0) box.x0 = Math.max(box.x0, first + 7); else box.x1 = Math.min(box.x1, first); } }
-  const m = L.size; box = { x0: Math.max(0, Math.min(box.x0, k.x0 - m)), x1: Math.min(w - 1, Math.max(box.x1, k.x1 + m)), y0: Math.max(0, Math.min(box.y0, k.y0 - m)), y1: Math.min(h - 1, Math.max(box.y1, k.y1 + m)) };
-  // Whole lines of print always stay, wherever the edge was thought to be.
-  const lines2 = edges(L, w, h).rows.filter(r => r.n > 5 && r.x0 > k.x0 - m * 4 && r.x1 < k.x1 + m * 4), lo = new Float32Array(h + 1).fill(1e9), hi = new Float32Array(h + 1).fill(-1e9);
-  for (const r of lines2) for (let y = Math.max(0, Math.round(r.y - m * 2)); y <= Math.min(h, r.y + m); y++) { lo[y] = Math.min(lo[y], r.x0 - m * 0.8); hi[y] = Math.max(hi[y], r.x1 + m * 0.8); }
-  if (lines2.length) { box.x0 = Math.max(0, Math.min(box.x0, Math.min(...lines2.map(r => r.x0)) - m)); box.x1 = Math.min(w - 1, Math.max(box.x1, Math.max(...lines2.map(r => r.x1)) + m)); }
-  return { ...box, core: k, E, lo, hi };
+/* ---------- the camera's tilt ---------- */
+// Directions of the strokes themselves: characters are built of upright and level strokes, so each patch of print shows both directions of the page.
+function strokes(img, L, k) {
+  const { w, h } = img, g0 = grayOf(img), g = new Float32Array(w * h), z = L.size * k * 1.4, gw = Math.ceil(w / z) + 1, gh = Math.ceil(h / z) + 1, on = new Uint8Array(gw * gh);
+  for (let y = 1; y < h - 1; y++) for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) g[i] = (g0[i] * 4 + (g0[i - 1] + g0[i + 1] + g0[i - w] + g0[i + w]) * 2 + g0[i - w - 1] + g0[i - w + 1] + g0[i + w - 1] + g0[i + w + 1]) / 16;
+  for (const c of L) { const a = c.x * k / z | 0, b = c.y * k / z | 0; for (let j = Math.max(0, b - 1); j <= Math.min(gh - 1, b + 1); j++) for (let i = Math.max(0, a - 1); i <= Math.min(gw - 1, a + 1); i++) on[j * gw + i] = 1; }
+  const NX = w > h ? 12 : 9, NY = w > h ? 9 : 12, B = 141, R = 0.7, HV = Array.from({ length: NX * NY * 2 }, () => new Float32Array(B)), C = Array.from({ length: NX * NY * 2 }, () => [0, 0, 0]);
+  for (let y = 3; y < h - 3; y++) for (let x = 3; x < w - 3; x++) {
+    if (!on[(y / z | 0) * gw + (x / z | 0)]) { x += 2; continue; } const i = y * w + x; if (img.d[i * 4 + 3] === 254 || img.d[(i + 2) * 4 + 3] === 254 || img.d[(i - 2) * 4 + 3] === 254 || img.d[(i - w * 2) * 4 + 3] === 254 || img.d[(i + w * 2) * 4 + 3] === 254) continue; const u = (g[i + 1] - g[i - 1]) * 10 + (g[i - w + 1] - g[i - w - 1] + g[i + w + 1] - g[i + w - 1]) * 3, v = (g[i + w] - g[i - w]) * 10 + (g[i + w - 1] - g[i - w - 1] + g[i + w + 1] - g[i - w + 1]) * 3, a = Math.abs(u), b = Math.abs(v), n = Math.max(a, b); if (n < 220) continue;
+    const t = a > b ? 1 : 0, s = t ? -v / u : -u / v; if (Math.abs(s) >= R) continue; const e = ((y / h * NY | 0) * NX + (x / w * NX | 0)) * 2 + t, p = (s / R + 1) / 2 * (B - 1), q = p | 0, m = Math.min(n, 1500); HV[e][q] += m * (1 - p + q); if (q + 1 < B) HV[e][q + 1] += m * (p - q); const o = C[e]; o[0] += m * x; o[1] += m * y; o[2] += m;
+  }
+  const out = [[], []];
+  for (let e = 0; e < HV.length; e++) { const H = HV[e], o = C[e]; if (o[2] < 2.2e5) continue; const S = new Float32Array(B); let top = 0, all = 0; for (let i = 0; i < B; i++) { for (let d = -5; d <= 5; d++) S[i] += (H[clamp(i + d, 0, B - 1)] || 0) * Math.exp(-d * d / 8); all += H[i]; if (S[i] > S[top]) top = i; } let c = top; for (let it = 0; it < 6; it++) { let s = 0, n = 0; for (let i = Math.max(0, Math.ceil(c - 7)); i <= Math.min(B - 1, c + 7); i++) { const m = H[i] * (1 - ((i - c) / 7.5) ** 2); s += m * i; n += m; } if (n) c = s / n; } let mean = 0; for (const v of S) mean += v / B; const sharp = S[top] / (mean || 1); if (sharp < 1.7) continue; out[e & 1].push({ X: o[0] / o[2], Y: o[1] / o[2], a: (c / (B - 1) * 2 - 1) * R, sh: sharp, c: Math.min(3, sharp - 1.4) * Math.sqrt(Math.min(80, o[2] / 6e4)) }); }
+  return { h: out[0], v: out[1] };
 }
-
+// The turn of the camera (three angles) that explains all level and upright directions at once. Points in units of the focal length from the centre.
+const turnOf = r => { const t = Math.hypot(...r) || 1e-9, [x, y, z] = r.map(v => v / t), c = Math.cos(t), s = Math.sin(t), q = 1 - c; return [[c + x * x * q, x * y * q - z * s, x * z * q + y * s], [y * x * q + z * s, c + y * y * q, y * z * q - x * s], [z * x * q - y * s, z * y * q + x * s, c + z * z * q]]; };
+function pose(H, V, f) {
+  const err = (r, s, up) => { const R = turnOf(r), e = up ? 1 : 0, x = s.X / f, y = s.Y / f, dx = R[0][e] - x * R[2][e], dy = R[1][e] - y * R[2][e]; return up ? Math.atan(dx / dy) - Math.atan(s.a) : Math.atan(dy / dx) - Math.atan(s.a); };
+  const A = [...H.map(s => [s, 0]), ...V.map(s => [s, 1])], sum = [0, 0]; for (const [s, u] of A) sum[u] += s.c; const share = u => Math.min(1, sum[1 - u] * 2 / (sum[u] || 1)); let best = null;
+  for (const z0 of [0, -0.25, 0.25]) {
+    let r = [0, 0, z0], k = 0.35; const cost = r => { let t = 0; for (const [s, u] of A) { const e = Math.min(1, Math.abs(err(r, s, u)) / k); t += s.c * share(u) * (1 - (1 - e * e) ** 2); } return t + (r[0] ** 2 + r[1] ** 2) * (sum[0] + sum[1]) * 0.002; };
+    for (let it = 0; it < 24; it++) { k = Math.max(0.045, 0.35 * 0.82 ** it); const M = [0, 1, 2].map(() => [0, 0, 0]), b = [0, 0, 0]; let tot = 0; for (const [s, u] of A) { const e = err(r, s, u); if (Math.abs(e) > k) continue; const m = s.c * share(u) * (1 - (e / k) ** 2) ** 2, J = [0, 1, 2].map(i => { const q = r.slice(); q[i] += 1e-4; return (err(q, s, u) - e) / 1e-4; }); tot += m; for (let i = 0; i < 3; i++) { b[i] -= m * J[i] * e; for (let j = 0; j < 3; j++) M[i][j] += m * J[i] * J[j]; } } if (!tot) break; for (let i = 0; i < 2; i++) { M[i][i] += tot * 0.0001; b[i] -= tot * 0.0001 * r[i]; } M[2][2] += tot * 1e-6; const d = solve(M, b); for (let i = 0; i < 3; i++) r[i] = clamp(r[i] + clamp(d[i], -0.2, 0.2), i < 2 ? -0.85 : -0.6, i < 2 ? 0.85 : 0.6); if (it > 10 && Math.hypot(...d) < 1e-5) break; }
+    const c = cost(r); if (!best || c < best.c) best = { r, c };
+  }
+  best.c /= sum[0] + sum[1]; return best;
+}
+// The picture as a camera straight above the page would have taken it.
+function level(img) {
+  const s = shrink(img, 1300), k = img.w / s.w, L = glyphs(s); if (L.length < 40) return null; const big = shrink(img, 1700), q = big.w / s.w, D = strokes(big, L, q), T = transpose(s), LT = glyphs(T), px = (S, w, h) => S.map(e => ({ X: (e.x + 1) / 2 * w - w / 2, Y: (e.y + 1) / 2 * h - h / 2, a: e.a, c: e.c }));
+  const lh = slopes(L, s.w, s.h), lv = LT.length ? slopes(LT, T.w, T.h) : [], vert = weigh(lv).sure > weigh(lh).sure * 1.25, mv = S => S.map(e => ({ X: e.X / q - s.w / 2, Y: e.Y / q - s.h / 2, a: e.a, c: e.c }));
+  const boost = S => S.map(e => ({ ...e, c: e.c * 1.6 })), H = mv(D.h).concat(vert ? [] : boost(px(lh, s.w, s.h))), V = mv(D.v).concat(vert ? boost(px(lv, T.w, T.h)).map(e => ({ X: e.Y, Y: e.X, a: e.a, c: e.c })) : []); if (H.length + V.length < 6) return null;
+  const long = Math.max(s.w, s.h); let P = null; for (const f of [0.75, 0.6, 1, 1.5]) { const p = pose(H, V, f * long); p.f = f; p.c *= f === 0.75 ? 1 : 1.12; if (!P || p.c < P.c) P = p; }
+  return { ...P, H, V, vert, long, k, L };
+}
+function levelled(img, P) {
+  const f = P.f * Math.max(img.w, img.h), R = turnOf(P.r), n = [R[2][0], R[2][1], R[2][2]], X0 = f * n[0] / n[2], Y0 = f * n[1] / n[2], at = (x, y, p) => { const a = (x + X0) / f, b = (y + Y0) / f, z = R[2][0] * a + R[2][1] * b + R[2][2]; p[0] = f * (R[0][0] * a + R[0][1] * b + R[0][2]) / z; p[1] = f * (R[1][0] * a + R[1][1] * b + R[1][2]) / z; };
+  const o = [0, 0], u = [0, 0], v = [0, 0]; at(-1, 0, o); at(1, 0, u); let sx = u[0] - o[0], sy = u[1] - o[1]; at(0, -1, o); at(0, 1, v); const q = 1 / Math.sqrt(Math.abs(sx * (v[1] - o[1]) - sy * (v[0] - o[0])) / 4);
+  // How far the frame reaches: walk the border back into the new picture.
+  const back = (x, y) => { const a = x / f, b = y / f, z = R[0][2] * a + R[1][2] * b + R[2][2]; return z < 0.2 ? null : [(f * (R[0][0] * a + R[1][0] * b + R[2][0]) / z - X0) / q, (f * (R[0][1] * a + R[1][1] * b + R[2][1]) / z - Y0) / q]; };
+  let x0 = 0, x1 = 0, y0 = 0, y1 = 0; for (let i = 0; i <= 8; i++) for (const [a, b] of [[i / 8, 0], [i / 8, 1], [0, i / 8], [1, i / 8]]) { const e = back((a - 0.5) * img.w, (b - 0.5) * img.h); if (e) { x0 = Math.min(x0, e[0]); x1 = Math.max(x1, e[0]); y0 = Math.min(y0, e[1]); y1 = Math.max(y1, e[1]); } }
+  const lx = img.w * 0.95, ly = img.h * 0.95; x0 = Math.max(x0, -lx); x1 = Math.min(x1, lx); y0 = Math.max(y0, -ly); y1 = Math.min(y1, ly); let W = Math.round(x1 - x0), H = Math.round(y1 - y0); const z = Math.min(1, Math.sqrt(img.w * img.h * 1.25 / (W * H))); W = Math.round(W * z); H = Math.round(H * z);
+  const out = remap(img, W, H, (x, y, p) => { at((x / z + x0) * q, (y / z + y0) * q, p); p[0] += img.w / 2; p[1] += img.h / 2; });
+  out.eye = { x: (-X0 / q - x0) * z, y: (-Y0 / q - y0) * z, f: f / q * z }; return out;
+}
 const inside = (q, x, y, slack) => q.every((a, i) => { const b = q[(i + 1) % 4], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / n > -slack; });
 const areaOf = q => Math.abs(q.reduce((t, a, i) => { const b = q[(i + 1) % 4]; return t + a[0] * b[1] - b[0] * a[1]; }, 0)) / 2;
 // A sheet counts as found only when its outline really is four-sided and no print lies outside it.
-function sheetQuad(m, area, w, h, L, f) { const q = quadOf(m, w, h); if (!q) return null; const r = area / (areaOf(q.quad) || 1); if (r < 0.93 || r > 1.06 || area < q.fill * 0.72) return null; if (L && L.length > 30 && L.filter(c => !inside(q.quad, c.x * f, c.y * f, 2)).length > L.length * 0.02) return null; return q; }
+// The corners found are the outermost points; a straight line through each whole side meets its neighbours at the true corners.
+function trueSides(m, w, h, q) {
+  const cx = q.reduce((t, p) => t + p[0], 0) / 4, cy = q.reduce((t, p) => t + p[1], 0) / 4, at = (x, y) => { const a = Math.round(x), b = Math.round(y); return a >= 0 && b >= 0 && a < w && b < h ? m[b * w + a] : 0; }, S = [];
+  for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4], n = Math.hypot(b[0] - a[0], b[1] - a[1]); if (n < 20) return q; const ux = (b[0] - a[0]) / n, uy = (b[1] - a[1]) / n; let nx = -uy, ny = ux; if ((cx - a[0]) * nx + (cy - a[1]) * ny < 0) { nx = -nx; ny = -ny; } const T = [], D = [], r = Math.max(8, n * 0.08); for (let k = 0; k <= 30; k++) { const t = n * (0.08 + 0.84 * k / 30); for (let d = -r * 0.4; d < r; d += 0.5) if (at(a[0] + ux * t + nx * d, a[1] + uy * t + ny * d) && at(a[0] + ux * t + nx * (d + 3), a[1] + uy * t + ny * (d + 3))) { T.push(t); D.push(d); break; } } if (T.length < 16) return q; const A = []; for (let j = 0; j < T.length; j++) for (let k = j + 6; k < T.length; k++) A.push((D[k] - D[j]) / (T[k] - T[j])); const g = median(A), c = median(D.map((d, j) => d - g * T[j])); S.push([a[0] + nx * c, a[1] + ny * c, ux + nx * g, uy + ny * g]); }
+  const Q = q.map((p, i) => { const [x, y, a, b] = S[(i + 3) % 4], [X, Y, c, d] = S[i], z = a * d - b * c; if (Math.abs(z) < 0.2) return p; const t = ((X - x) * d - (Y - y) * c) / z; return [x + a * t, y + b * t]; }); return Q.every((p, i) => Math.hypot(p[0] - q[i][0], p[1] - q[i][1]) < Math.max(w, h) * 0.08) ? Q : q;
+}
+function sheetQuad(m, area, w, h, L, f) { const q = quadOf(m, w, h); if (!q) return null; q.quad = trueSides(m, w, h, q.quad); const r = area / (areaOf(q.quad) || 1); if (r < 0.93 || r > 1.06 || area < q.fill * 0.72) return null; if (L && L.length > 30 && L.filter(c => !inside(q.quad, c.x * f, c.y * f, 2)).length > L.length * 0.02) return null; return q; }
 
 function process(img, o) {
   const s = shrink(img, 900), k = img.w / s.w, up = q => q.map(p => [p[0] * k, p[1] * k]), A = s.w * s.h, parts = [];
-  const add = (im, notes, crop) => parts.push({ im, notes, crop });
+  const add = (im, notes, crop, eye) => parts.push({ im, notes, crop, eye });
   if (o.quad) add(warpQuad(img, o.quad), ['手動切り出し'], false);
   else {
+    if (!o.multi && !o.level && (o.deskew || o.dewarp || o.crop)) { const P = level(img); if (P && P.c < 0.45 && (Math.hypot(P.r[0], P.r[1]) > 0.02 || Math.abs(P.r[2]) > 0.02)) { img = levelled(img, P); return process(img, { ...o, eye: img.eye, level: Math.hypot(P.r[0], P.r[1]) > 0.05 ? 1 : 2 }); } }
     const big = shrink(img, 1300), L = glyphs(big), f = s.w / big.w, { mask, borderL, border } = paperMask(s, o.multi), { lab, list } = components(mask, s.w, s.h);
     if (o.multi) {
       const Q = list.filter(c => c.area > A * 0.006 && Math.min(c.x1 - c.x0, c.y1 - c.y0) > 24).map(c => ({ c, q: sheetQuad(keep(lab, c.id), c.area, s.w, s.h) })).filter(e => e.q);
       const rowH = median(Q.map(e => e.c.y1 - e.c.y0)) * 0.6 || 1; Q.sort((a, b) => Math.round((a.c.y0 - b.c.y0) / rowH) || a.c.x0 - b.c.x0);
-      for (const { q } of Q) add(trim(warpQuad(img, up(q.quad)), 0.008), Q.length > 1 ? ['個別に切り出し'] : ['切り出し'], false);
+      for (const { q } of Q) add(tidy(trim(warpQuad(img, up(q.quad)), 0.008)), Q.length > 1 ? ['個別に切り出し'] : ['切り出し'], false);
     }
     if (!parts.length) {
       const top = list.slice().sort((a, b) => b.area - a.area)[0]; let m = null, quad = null, box = { x0: 0, y0: 0, x1: s.w - 1, y1: s.h - 1 };
@@ -536,23 +635,23 @@ function process(img, o) {
           if (L.length > 80 && L.filter(c => c.x0 * f < x(c.y * f) - 1 && c.x1 * f > x(c.y * f) + 1).length > Math.max(3, L.length * 0.01) || !g.clear || g.table) g = null; else { g.top = x(0); g.end = x(s.h); }
         }
       }
-      if (g) for (const side of o.rtl ? ['r', 'l'] : ['l', 'r']) add(warpQuad(img, up(side === 'l' ? [[0, 0], [g.top, 0], [g.end, s.h], [0, s.h]] : [[g.top, 0], [s.w, 0], [s.w, s.h], [g.end, s.h]])), ['見開き分割'], o.crop);
-      else if (quad && o.crop && !o.split) add(trim(warpQuad(img, up(quad.quad)), 0.006), ['切り出し'], false);
-      else add(img, [], o.crop);
+      if (g) for (const side of o.rtl ? ['r', 'l'] : ['l', 'r']) add(warpQuad(img, up(side === 'l' ? [[0, 0], [g.top, 0], [g.end, s.h], [0, s.h]] : [[g.top, 0], [s.w, 0], [s.w, s.h], [g.end, s.h]])), ['見開き分割'], o.crop, o.eye && { ...o.eye, x: o.eye.x - (side === 'l' ? 0 : (g.top + g.end) / 2 * k) });
+      else if (quad && o.crop && !o.split && L.length < 40) add(tidy(trim(warpQuad(img, up(quad.quad)), 0.006)), ['切り出し'], false);
+      else add(img, [], o.crop, o.eye);
     }
   }
-  return parts.map(({ im, notes, crop }) => {
+  return parts.map(({ im, notes, crop, eye }) => { if (o.level === 1) notes.push('台形補正');
     if (o.finger) { const r = eraseFingers(im); im = r.img; if (r.n) notes.push('指を消去'); }
-    const r = o.deskew || o.dewarp || crop ? flat(im, { bend: o.dewarp, crop }) : null;
+    const r = o.deskew || o.dewarp || crop ? flat(im, { bend: o.dewarp, crop, eye }) : null;
     let vert = false; if (r) { im = r.im; notes.push(...r.notes); vert = r.info.vert; }
-    else if (crop) { const t = shrink(im, 900), M = paperMask(t, false), C = components(M.mask, t.w, t.h), b = C.list.sort((a, b) => b.area - a.area)[0], q = b && b.area > t.w * t.h * 0.15 && b.area < t.w * t.h * 0.985 && sheetQuad(keep(C.lab, b.id), b.area, t.w, t.h, glyphs(t), 1); if (q) { const z = im.w / t.w; im = trim(warpQuad(im, q.quad.map(p => [p[0] * z, p[1] * z])), 0.006); notes.push('切り出し'); } }
+    else if (crop) { const t = shrink(im, 900), M = paperMask(t, false), C = components(M.mask, t.w, t.h), b = C.list.sort((a, b) => b.area - a.area)[0], q = b && b.area > t.w * t.h * 0.15 && b.area < t.w * t.h * 0.985 && sheetQuad(keep(C.lab, b.id), b.area, t.w, t.h, glyphs(t), 1); if (q) { const z = im.w / t.w; im = tidy(trim(warpQuad(im, q.quad.map(p => [p[0] * z, p[1] * z])), 0.006)); notes.push('切り出し'); } }
     const e = enhance(im, o); if (o.bleed > 0 && o.color !== 'raw') notes.push('裏写り除去');
     return { w: e.w, h: e.h, d: e.d, ink: e.ink, notes, vert };
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, straighten, survey };
-else importScripts('numbers.js?v=6'), self.onmessage = e => {
+if (typeof module !== 'undefined') module.exports = { components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
+else importScripts('numbers.js?v=7'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
   try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf) }, components) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) p.nums = Numbers.find(p, components); self.postMessage({ id, pages: r }, [...new Set(r.map(p => p.d.buffer))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }

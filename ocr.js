@@ -36,7 +36,7 @@ const OCR = (() => {
   let done = false; const fell = () => falls > 1, mark = on => { if (!on) done = true; try { localStorage[K] = JSON.stringify({ on, n: done ? 0 : falls, t: Date.now() }); } catch {} };
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
   function ask(canvas, vert, note) {
-    if (!rw) { rw = new Worker('reader.js?v=6', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    if (!rw) { rw = new Worker('reader.js?v=7', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
     const id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert }, [d.data.buffer]); });
   }
   async function japanese(canvas, vert, note) {
