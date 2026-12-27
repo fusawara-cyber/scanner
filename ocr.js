@@ -36,7 +36,7 @@ const OCR = (() => {
   let done = false; const fell = () => falls > 1, mark = on => { if (!on) done = true; try { localStorage[K] = JSON.stringify({ on, n: done ? 0 : falls, t: Date.now() }); } catch {} };
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
   function ask(canvas, vert, note, boxes) {
-    if (!rw) { rw = new Worker('reader.js?v=8', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    if (!rw) { rw = new Worker('reader.js?v=9', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
     const id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert, boxes }, [d.data.buffer]); });
   }
   async function japanese(canvas, vert, note) {
@@ -100,7 +100,7 @@ const OCR = (() => {
       const w = await engine(code, note); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '6' }); const { data } = await w.recognize(turned(patch, deg, 1300)); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '3' });
       let s = 0, n = 0; for (const q of data.words) { const k = q.text.trim().length; if (k) { s += Math.max(0, q.confidence) * k; n += k; } } const avg = n > 11 ? s / n : 0; best.tried = [...(best.tried || []), [deg, code, Math.round(avg), n]];
       if (avg > best.avg) best = { ...best, avg, deg, code }; if (avg > 64) return best;
-    } if (best.avg > 68) break; }
+    } if (best.avg > 68) break; const T = best.tried.map(t => t[2]).sort((a, b) => b - a); if (best.avg > 30 && best.avg > (T[1] || 0) * 1.5) break; } // One way stands out: the others need no further trial.
     return best;
   });
 

@@ -537,6 +537,39 @@ function clearHaze(img, d, G, w, h, bg) {
 function calm(d, G, w, h, amp) {
   const S = G.slice(), D = d.slice(); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const i = y * w + x, c = S[i], t = amp(x, y) * 2.6; if (t < 5) continue; let r = 0, g = 0, b = 0, n = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const j = i + v * w + u, e = Math.abs(S[j] - c); if (e > t) continue; const k = (1 - e / t * 0.7) * (u || v ? 1 : 1.5); r += D[j * 4] * k; g += D[j * 4 + 1] * k; b += D[j * 4 + 2] * k; n += k; } const p = i * 4; d[p] = r / n; d[p + 1] = g / n; d[p + 2] = b / n; G[i] = lum(d, p); }
 }
+// After levelling, a desk in shadow shows as a grey band that breaks off sharply where the page begins. Finds that line on each side, outside the print, and cuts there.
+function deskEnds(e, im) {
+  const T = im.print; if (!T) return null; const s = shrink(e, 700), { w, h } = s, g = grayOf(s), k = im.w / w, gone = i => im.d[(Math.min(im.h - 1, (i / w | 0) * k + k / 2 | 0) * im.w + Math.min(im.w - 1, i % w * k + k / 2 | 0)) * 4 + 3] === 254;
+  const side = (n, len, max, px) => {
+    max = Math.min(max, n * 0.35) | 0; if (max < 5) return null; const R = Math.round(len * 0.02), B = new Uint8Array(max * len); let P = [];
+    for (let i = 0; i < max; i++) for (let j = 0; j < len; j++) { const v = []; for (let u = -R; u <= R; u += 2) { const J = j + u; if (J >= 0 && J < len) v.push(g[px(i, J)]); } v.sort((a, b) => a - b); B[i * len + j] = v[v.length * 0.6 | 0]; }
+    const all = Math.ceil(len / 2), C = Array.from({ length: all }, () => []);
+    for (let j = 0; j < len; j += 2) { let last = 0; for (let i = 3; i < max - 2; i++) { const a = B[(i - 2) * len + j], b = B[(i + 2) * len + j]; if (b < 240 || b - a < 14) { last = 0; continue; } let m = 0, c = 0; for (let q = 2; q <= 7 && i - q >= 0; q++) { m += B[(i - q) * len + j]; c++; } if (m / c >= 243 || i < 7 || B[(i - 6) * len + j] > 243) continue; // a ruled line is thinner than that
+      const L = C[j >> 1]; if (last) { if (b - a > last) { L[L.length - 1] = i; last = b - a; } } else { L.push(i); last = b - a; } } }
+    // The outermost line that most of the side agrees on. Lines of print lie further in.
+    let f = null, tol = 8; for (let m = 3; m < max && !f; m += 3) { let top = 0; for (let s = -0.06; s <= 0.0601; s += 0.01) { let c = 0; for (let j = 0; j < all; j++) { const y = m + s * (j * 2 - len / 2); if (C[j].some(v => Math.abs(v - y) <= 5)) c++; } if (c > top) { top = c; if (c >= all * 0.5) f = x => m + s * (x - len / 2); } } }
+    if (!f) return null; P = []; C.forEach((L, j) => { for (const v of L) P.push([j * 2, v]); });
+    for (let t = 0; t < 7; t++) { const Q = P.filter(p => Math.abs(p[1] - f(p[0])) <= tol); if (Q.length < all * 0.45) return null; if (t === 6) { P = Q; break; } const a = lineFit(Q), C = Q.map(p => [p[0], p[1] - a.y - a.s * (p[0] - a.x)]), c = Q.reduce((u, p) => u + (p[0] - a.x) ** 2, 0) / Q.length; let up = 0, dn = 0; for (const [x, r] of C) { const q = (x - a.x) ** 2 - c; up += q * r; dn += q * q; } const bow = dn ? up / dn : 0; f = x => a.y + a.s * (x - a.x) + bow * ((x - a.x) ** 2 - c); tol = Math.max(3, tol * 0.8); }
+    // Follow the line itself where it was seen, the smooth curve elsewhere.
+    const o = new Float32Array(len); for (let j = 0; j < len; j++) o[j] = f(j); const near = new Map(P.map(p => [p[0] >> 1, p[1]])); for (let j = 0; j < len; j++) { const v = []; for (let u = -4; u <= 4; u++) { const q = near.get((j >> 1) + u); if (q !== undefined) v.push(q); } if (v.length > 3) o[j] = Math.max(o[j], median(v)); }
+    // Something printed out there after all: hands off.
+    let ink = 0; for (let j = 0; j < len; j++) for (let i = 0; i < Math.min(max, o[j]) - 5; i++) if (g[px(i, j)] < B[i * len + j] - 55) ink++; if (ink > (median(Array.from(o)) < n * 0.035 ? 60 : 12)) return null; // nothing is printed right at the rim
+    const S = Array.from(o).sort((a, b) => a - b); return { o, cut: Math.max(0, S[len * 0.15 | 0]) };
+  };
+  const t = side(h, w, h, (i, j) => i * w + j), b = side(h, w, h, (i, j) => (h - 1 - i) * w + j), l = side(w, h, w, (i, j) => j * w + i), r = side(w, h, w, (i, j) => j * w + w - 1 - i); if (!t && !b && !l && !r) return null;
+  for (let y = 0; y < im.h; y++) for (let x = 0; x < im.w; x++) { const X = Math.min(w - 1, x / k | 0), Y = Math.min(h - 1, y / k | 0); if ((t && y < (t.o[X] + 1.5) * k) || (b && im.h - y < (b.o[X] + 1.5) * k) || (l && x < (l.o[Y] + 1.5) * k) || (r && im.w - x < (r.o[Y] + 1.5) * k)) im.d[(y * im.w + x) * 4 + 3] = 254; }
+  const c = q => q ? Math.floor(q.cut * k) : 0, O = crop(im, c(l), c(t), im.w - c(l) - c(r), im.h - c(t) - c(b)); O.print = T.map((v, i) => v - (i & 1 ? c(t) : c(l))); return O;
+}
+// The shade of the fold along a side: levelled column by column, so that letters standing in it stay while the shade goes.
+function fade(img, d, w, h) {
+  const m = Math.round(w * 0.09), R = Math.max(6, Math.round(h * 0.022)), st = 4, H = Math.ceil(h / st), gone = i => img.d[i * 4 + 3] === 254;
+  for (const right of [false, true]) {
+    const at = (x, y) => y * w + (right ? w - 1 - x : x), B = new Float32Array(m * H).fill(255), E = new Int32Array(H);
+    for (let q = 0; q < H; q++) { let clean = 0, seen = false, end = 0; for (let x = 0; x < m; x++) { const v = []; for (let u = -R; u <= R; u += 3) { const y = q * st + u; if (y < 0 || y >= h) continue; const i = at(x, y); if (!gone(i)) v.push(lum(d, i * 4)); } if (v.length < R * 0.5) continue; v.sort((a, b) => a - b); const b = v[v.length * 0.72 | 0]; B[q * m + x] = b; if (b < 250) { clean = 0; seen = true; } else if (++clean > (seen ? 4 : 8)) { end = seen ? x - 4 : 0; break; } } E[q] = end; }
+    // Only a band that runs on for a while; a picture reaching the rim never comes clean and is left alone.
+    for (let q = 0; q < H; q++) { let c = 0, n = 0; for (let u = -12; u <= 12; u++) if (q + u >= 0 && q + u < H) { n++; if (E[q + u]) c++; } if (!E[q] || c < n * 0.6) continue; for (let y = q * st; y < Math.min(h, q * st + st); y++) for (let x = 0; x < E[q]; x++) { const b = B[q * m + x]; if (b >= 252) continue; const i = at(x, y), j = i * 4; if (b < 95) { d[j] = d[j + 1] = d[j + 2] = 255; continue; } const L = lum(d, j), f = 255 / b, v = Math.min(255, L * f); if (v > 200) { d[j] = d[j + 1] = d[j + 2] = 255; } else { const s = Math.max(0, (v - (255 - (255 - v) * 1.15)) / 1); for (let p = 0; p < 3; p++) d[j + p] = Math.max(0, d[j + p] * f - s); } } }
+  }
+}
 // Whatever hangs on the rim of the page and stays there (shadow of the fold, corner of the desk) is no part of the print. Letters standing in the shadow stay, as do letters cut by the rim.
 function cleanRim(img, d, w, h) {
   const T = img.print; if (!T) return; const text = (x, y) => x > T[0] && x < T[2] && y > T[1] && y < T[3];
@@ -614,7 +647,7 @@ function enhance(img, o) {
     const r = G[i] > 4 ? v / G[i] : 0; if (v > 252) { const e = sat > 30 ? 0 : 1; if (e) { d[j] = d[j + 1] = d[j + 2] = 255; continue; } }
     for (let q = 0; q < 3; q++) d[j + q] = v + (d[j + q] - G[i]) * (0.4 + 0.6 * Math.min(1.2, r + 0.3));
   }
-  if (rimmed) cleanRim(img, d, w, h);
+  if (rimmed && o.color !== 'raw') { if (img.print) fade(img, d, w, h); cleanRim(img, d, w, h); }
   return out;
 }
 
@@ -729,13 +762,13 @@ function process(img, o) {
     const r = o.deskew || o.dewarp || crop ? flat(im, { bend: o.dewarp, crop, eye }) : null;
     let vert = false; if (r) { im = r.im; notes.push(...r.notes); vert = r.info.vert; }
     else if (crop) { const t = shrink(im, 900), M = paperMask(t, false), C = components(M.mask, t.w, t.h), b = C.list.sort((a, b) => b.area - a.area)[0], q = b && b.area > t.w * t.h * 0.15 && b.area < t.w * t.h * 0.985 && sheetQuad(keep(C.lab, b.id), b.area, t.w, t.h, glyphs(t), 1); if (q) { const z = im.w / t.w; im = tidy(trim(warpQuad(im, q.quad.map(p => [p[0] * z, p[1] * z])), 0.006)); notes.push('切り出し'); } }
-    if (o.crop && !o.quad && !o.multi) im = rims(im); const e = enhance(im, o); if (o.bleed > 0 && o.color !== 'raw') notes.push('裏写り除去');
+    if (o.crop && !o.quad && !o.multi) im = rims(im); let e = enhance(im, o); if (o.crop && !o.quad && !o.multi && o.color !== 'raw') { const c = deskEnds(e, im); if (c) { im = c; e = enhance(im, o); } } if (o.bleed > 0 && o.color !== 'raw') notes.push('裏写り除去');
     return { w: e.w, h: e.h, d: e.d, ink: e.ink, notes, vert };
   });
 }
 
 if (typeof module !== 'undefined') module.exports = { components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
-else importScripts('numbers.js?v=8'), self.onmessage = e => {
+else importScripts('numbers.js?v=9'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
   try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf) }, components) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) p.nums = Numbers.find(p, components); self.postMessage({ id, pages: r }, [...new Set(r.map(p => p.d.buffer))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }

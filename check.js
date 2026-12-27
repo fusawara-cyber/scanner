@@ -30,8 +30,8 @@ const Check = (() => {
     for (const i of pairs) { const a = val(P[i - 1]), b = val(P[i]); if (a.some(n => b.includes(n - 1))) swapped++; if (a.some(n => b.includes(n + 1))) normal++; }
     if (swapped >= 2 && swapped > normal * 2) { issues.push({ type: 'swap', key: 'swap', ids: [P[0].id], text: '見開きの左右の順番が逆のようです' }); for (const i of pairs) [P[i - 1], P[i]] = [P[i], P[i - 1]]; }
     // Two pages of one photo always follow each other: what one side shows tells the other. Told, not read, so it never raises an alarm by itself.
-    const told = new Map(); for (const i of pairs) for (const [f, t, d] of [[P[i - 1], P[i], 1], [P[i], P[i - 1], -1]]) if (!t.no) for (const c of f.no ? [{ n: f.no, q: 1.5 }] : f.nums || []) if (c.q >= 0.65 && c.n + d > 0) { const m = told.get(t.id) || []; m.push({ n: c.n + d, q: Math.min(0.6, c.q * 0.5) }); told.set(t.id, m); }
-    const heard = (p, n) => p.no === n || (p.nums || []).some(c => c.n === n);
+    const told = new Map(); for (const i of pairs) for (const [f, t, d] of [[P[i - 1], P[i], 1], [P[i], P[i - 1], -1]]) if (!t.no && !(t.nums || []).some(c => c.q >= 1)) for (const c of f.no ? [{ n: f.no, q: 1.5 }] : f.nums || []) if (c.q >= 0.65 && c.n + d > 0) { const m = told.get(t.id) || []; m.push({ n: c.n + d, q: Math.min(0.6, c.q * 0.5) }); told.set(t.id, m); }
+    const heard = (p, n) => p.no === n || (p.nums || []).some(c => c.n === n && c.q >= 0.55); // a shaky reading is shown with a question mark
     P = P.map(p => { const m = told.get(p.id); if (!m) return p; const N = (p.nums || []).map(c => ({ ...c })); for (const e of m) { const c = N.find(c => c.n === e.n); if (c) c.q += 0.25; else N.push(e); } return { ...p, nums: N, own: p.nums, ref: p.ref || p }; });
     const L = follow(P), seen = new Map(), missing = new Set(); let dup = null, order = null;
     // How many neighbours agree with each number. A jump seen on one page only is reported as unsure.

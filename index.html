@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#14191e">
 <meta name="apple-mobile-web-app-title" content="スキャナー">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=8"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=8"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=8"><link rel="manifest" href="manifest.json?v=8">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=9"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=9"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=9"><link rel="manifest" href="manifest.json?v=9">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#14191e);--ink:light-dark(#101418,#eef1f3);--dim:light-dark(#56616b,#a3aeb8);--line:light-dark(#d5dade,#36404a);--soft:light-dark(#f1f3f4,#1f262d);--hi:#ffd84a;--stage:light-dark(#3a444e,#090c0f);--bad:light-dark(#b3261e,#ff9d94)}
@@ -62,8 +62,11 @@ body.cam nav,body.cam .pane,body.cam claude-header{display:none}body.cam #stage{
 @media(max-width:639px){body{height:100dvh}claude-header{height:40px;flex:none}nav{flex:none}#stage,.pane{min-height:0}#tools{padding:2px 6px}#strip{padding:4px 8px}#strip button{flex-direction:row;gap:6px}#strip img{height:40px}#view{padding:8px 8px 36px;place-items:center}#tags{top:auto;bottom:max(6px,env(safe-area-inset-bottom,0px));left:8px;right:8px;flex-wrap:nowrap;overflow:hidden}#tags span{font-size:12px;padding:3px 7px;white-space:nowrap}}
 @media(max-height:560px) and (min-width:640px){body{height:100dvh;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 270px}claude-header{height:34px}#tools{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;padding:0 6px}#tools button{flex:none;min-height:40px}#strip{padding:2px 8px}#strip button{flex-direction:row}#strip img{height:30px}#view{padding:6px 8px}#tags{display:none}nav button{padding:4px 2px;font-size:13px;min-height:40px}.pane{padding:12px 12px 60px}}
 body.cam #view{padding:0}
+/* iPhone: Safari tints and blurs the strip behind the clock with whatever colour the page has. Keep the page from sliding under it and give it one solid colour. */
+html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body.cam),body.cam{background:#101418}
+@media(pointer:coarse){body{position:fixed;inset:0;width:100%;height:auto!important}claude-header,nav{position:relative;z-index:3;background:var(--bg)}#camtop{background:#101418}#cue{top:auto;bottom:max(14px,env(safe-area-inset-bottom,0px))}}
 </style></head><body data-tab="in">
-<claude-header><img src="icons/icon.svg?v=8" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
+<claude-header><img src="icons/icon.svg?v=9" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
 <main id="stage"><div id="camtop" hidden><button id="camstop">終える</button><span id="camn" role="status"></span><button id="camauto"></button><button id="camundo">取り消す</button></div><div id="alert" role="alert" hidden></div><div class="bar" id="tools"></div><div id="strip" aria-label="ページ一覧"></div><div id="view"><div id="busy" hidden><i></i></div><div id="empty">写真やPDFを取り込むと、補正したページがここに並びます。</div><img id="pic" alt="" hidden><video id="video" playsinline muted hidden></video><svg id="quad" hidden></svg><div id="tags"></div><div id="cue" hidden><span></span></div><button id="shutter" aria-label="撮影する" hidden></button><div id="flash"></div></div>
 </main>
 <section id="side"><nav role="tablist"><button id="tab-page" role="tab">ページ</button><button id="tab-in" role="tab">取り込む</button><button id="tab-fix" role="tab">補正</button><button id="tab-text" role="tab">文字</button><button id="tab-out" role="tab">書き出す</button></nav>
@@ -134,5 +137,5 @@ body.cam #view{padding:0}
 <h3>すべて消す</h3><p class="note">取り込んだページはこのブラウザの中にだけ保存されます。</p><button id="clear">全ページを削除</button>
 </div></section>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="samples.js?v=8"></script><script src="ocr.js?v=8"></script><script src="export.js?v=8"></script><script src="check.js?v=8"></script><script src="app.js?v=8"></script>
+<script src="samples.js?v=9"></script><script src="ocr.js?v=9"></script><script src="export.js?v=9"></script><script src="check.js?v=9"></script><script src="app.js?v=9"></script>
 </body></html>

@@ -54,7 +54,7 @@ function draw() {
     b('前へ', () => move(-1), { disabled: !i }), b('後へ', () => move(1), { disabled: i === pages.length - 1 }), b(p.brk ? '前の文書とつなぐ' : 'ここから別文書', () => { mark(); p.brk = !p.brk; draw(); persist(); }, { disabled: !i }),
     b(p.off ? 'ページを戻す' : '除外', () => { mark(); p.off = !p.off; p.kept = true; draw(); persist(); readNext(); }), b('削除', () => { mark(); pages.splice(i, 1); if (p.brk && pages[i] && !pages[i].brk) pages[i].brk = true; cur = (pages[i] || pages[i - 1])?.id ?? null; draw(); persist(); }));
   if (past.length && !quad) T.append(b('元に戻す', undo));
-  let n = 0; const R = checks(), noOf = new Map(R.flatMap(r => [...r.numbers])), hot = new Set(R.flatMap(r => r.open.flatMap(g => g.ids))); const items = pages.map((q, k) => { const no = !q.off && noOf.get(q.id), label = q.off ? '除外' : String(++n), sig = [label, q.off, q.brk && k, no && no.n + (no.read ? '' : '?'), hot.has(q.id)].join(); let c = tiles.get(q.id);
+  let n = 0; const every = checks(true), R = every.filter(r => r.total > 1), noOf = new Map(every.flatMap(r => [...r.numbers])), hot = new Set(R.flatMap(r => r.open.flatMap(g => g.ids))); const items = pages.map((q, k) => { const no = !q.off && noOf.get(q.id), label = q.off ? '除外' : String(++n), sig = [label, q.off, q.brk && k, no && no.n + (no.read ? '' : '?'), hot.has(q.id)].join(); let c = tiles.get(q.id);
     if (!c || c.sig !== sig || c.th !== q.thumb) { const t = el('button', { className: (q.off ? 'off ' : '') + (q.brk && k ? 'brk ' : '') + (hot.has(q.id) ? 'hot' : ''), onclick: () => { cur = q.id; orig = false; quad = null; draw(); } }, el('img', { src: urlOf(q.thumb), alt: '' }), label, ...(no ? [el('small', { textContent: 'p.' + no.n + (no.read ? '' : '?') })] : [])); t.setAttribute('aria-label', q.off ? '除外したページ' : n + 'ページ目'); tiles.set(q.id, c = { sig, th: q.thumb, t }); }
     c.t.setAttribute('aria-current', q.id === cur); return c.t; }); if (tiles.size > pages.length + 40) for (const id of tiles.keys()) if (!pages.some(q => q.id === id)) tiles.delete(id);
   const x = $('strip').scrollLeft; const kids = $('strip').children; if (kids.length !== items.length || items.some((e, j) => kids[j] !== e)) $('strip').replaceChildren(...items); $('strip').scrollLeft = x; const a = items[i]; if (a) { const s = $('strip'); if (a.offsetLeft < s.scrollLeft || a.offsetLeft + a.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = a.offsetLeft - s.clientWidth / 2; }
@@ -73,7 +73,7 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js?v=8'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=9'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 // Video frames are small: enlarged first, thin strokes and page numbers survive the straightening.
 const FINE = 2600;
@@ -94,26 +94,45 @@ function enqueue(f) { depth++; $('busy').hidden = false; const r = queue.then(f)
 const summary = () => { const n = pages.length, o = pages.filter(p => p.off).length; return n ? `${n - o}ページ` + (o ? `・白紙など${o}枚を除外` : '') + (pages.some(p => p.sample) ? '（見本を表示中。取り込むと消えます）' : '') : 'ページはまだありません'; };
 
 let lastWay = null;
+// Even light and full contrast for a small patch of print, so that a dim picture reads like a scan.
+function evened(c) {
+  const g = c.getContext('2d', { willReadFrequently: true }), w = c.width, h = c.height, im = g.getImageData(0, 0, w, h), d = im.data, B = Math.max(16, Math.round(Math.min(w, h) / 14)), W = Math.ceil(w / B), H = Math.ceil(h / B), lo = new Float32Array(W * H), hi = new Float32Array(W * H), y = i => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+  for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) { const L = []; for (let b = v * B; b < Math.min(h, v * B + B); b += 2) for (let a = u * B; a < Math.min(w, u * B + B); a += 2) L.push(y((b * w + a) * 4)); L.sort((a, b) => a - b); lo[v * W + u] = L[L.length * 0.04 | 0]; hi[v * W + u] = L[L.length * 0.85 | 0]; }
+  const near = (T, x, z) => { x = Math.max(0, Math.min(W - 1.001, x / B - 0.5)); z = Math.max(0, Math.min(H - 1.001, z / B - 0.5)); const a = x | 0, b = z | 0, p = x - a, q = z - b, r = Math.min(W - 1, a + 1), s = Math.min(H - 1, b + 1); return (T[b * W + a] * (1 - p) + T[b * W + r] * p) * (1 - q) + (T[s * W + a] * (1 - p) + T[s * W + r] * p) * q; };
+  for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) { const i = (b * w + a) * 4, P = near(hi, a, b), D = Math.min(near(lo, a, b), P * 0.75), v = Math.max(0, Math.min(255, (y(i) - D) / (P - D) * 235 + 20)); d[i] = d[i + 1] = d[i + 2] = v; }
+  g.putImageData(im, 0, 0); return c;
+}
+// Which way up is this picture? Judged on its best patch of print.
+async function wayOf(c, look) {
+  const [x, y, w, h] = look.box, W = c.width, H = c.height, k = Math.min(2.5, Math.max(0.4, 30 / (look.size * Math.max(W, H)))), t = canvasOf(w * W * k, h * H * k), g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, x * W, y * H, w * W, h * H, 0, 0, t.width, t.height);
+  const f = await OCR.facing(evened(t), look.along, S.lang, S.orient, lastWay, say); if (f.avg > 52) return lastWay = f; const T = (f.tried || []).map(t => t[2]).sort((a, b) => b - a); return f.avg > 30 && f.avg > (T[1] || 0) * 1.5 ? { ...f, faint: true } : null;
+}
 // Correct one source image and add its pages; at != null replaces the pages that came from it before.
 async function build(src, blob, mode, meta) {
   say('補正中'); let whole = await decode(blob, maxPx(), S.mode === 'multi' ? 0 : FINE), way = null; const look = await job(whole, { look: true });
   // A picture taken in the dark holds nothing to scan. One the camera took by itself is not kept at all.
   if (look.dark) { if (meta.auto) return []; return [{ id: uid(), src, mode, ink: 1, notes: [], code: '', ocr: null, brk: !!meta.brk, sample: meta.sample, off: true, why: '暗すぎるため除外中', ...await sheet(whole) }]; }
   // Turn the whole picture upright first: a spread held sideways can only be split once it lies the right way.
-  if (mode !== 'multi' && look.box) { try {
-    const [x, y, w, h] = look.box, W = whole.width, H = whole.height, k = Math.min(2.5, Math.max(0.4, 30 / (look.size * Math.max(W, H)))), t = canvasOf(w * W * k, h * H * k), g = t.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(whole, x * W, y * H, w * W, h * H, 0, 0, t.width, t.height);
-    const f = await OCR.facing(t, look.along, S.lang, S.orient, lastWay, say); if (f.avg > 52) { way = lastWay = f; if (f.deg) whole = rotated(whole, f.deg); }
+  if (mode !== 'multi' && look.box) { try { way = await wayOf(whole, look); if (way?.deg) whole = rotated(whole, way.deg); } catch (e) { say(e.message, true); } }
+  const tongue = () => way?.code || (S.lang === 'auto' ? lastWay?.code || (look.along === 'y' ? 'jpn_vert' : 'jpn') : S.lang), first = tongue(); say('補正中'); let parts = await correct(whole, mode, null, first === 'jpn_vert'), tried = false; const res = [];
+  // Not settled on the photo: judge once more on the straightened page, and start over only if it turns out to be the wrong way up.
+  if ((!way || way.faint) && mode !== 'multi' && parts.length) { try {
+    const was = way?.deg || 0;
+    const q = parts.reduce((a, b) => b.ink > a.ink ? b : a), l = await job(q.c, { look: true }); if (l.box) { tried = true; way = await wayOf(q.c, l) || way; } if (way?.deg && l.box && !(way.deg === was && way.faint)) { const more = way.deg; way = { ...way, deg: (was + more) % 360 }; whole = rotated(whole, more); say('補正中'); parts = await correct(whole, mode, null, way.code === 'jpn_vert'); } else { if (way) way = { ...way, deg: was }; if (way && S.rtl === '' && parts.length === 2 && (first === 'jpn_vert') !== (way.code === 'jpn_vert')) parts.reverse(); }
   } catch (e) { say(e.message, true); } }
-  const lang = way?.code || (S.lang === 'auto' ? lastWay?.code || 'jpn' : S.lang); say('補正中'); const parts = await correct(whole, mode, null, lang === 'jpn_vert'), res = [];
+  // The printed numbers have the last word on which half comes first.
+  if (mode === 'book' && S.rtl === '' && parts.length === 2) { const [a, b] = parts.map(q => (q.nums || []).slice().sort((a, b) => b.q - a.q)[0]); if (a?.q >= 1 && b?.q >= 1 && a.n === b.n + 1) parts.reverse(); }
+  const lang = tongue();
   for (const [i, q] of parts.entries()) {
     let { c, notes } = q; const p = { id: uid(), src, mode, ink: q.ink, notes, lang, way: !!way, nums: digits(q.nums), looked: true, turn: way?.deg || 0, code: '', ocr: null, brk: mode === 'multi' || (meta.brk && !i), sample: meta.sample };
-    p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); if (way?.deg) notes.unshift('向き ' + way.deg + '°補正'); if (S.orient && !p.off && !way) { try { const d = await OCR.upright(c, lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; p.nums = null; p.looked = false; } } catch (e) { say(e.message, true); } }
+    p.off = isBlank(p); if (!p.off && mode !== 'book') p.code = await barcode(c); if (way?.deg) notes.unshift('向き ' + way.deg + '°補正'); if (S.orient && !p.off && !way && !tried) { try { const d = await OCR.upright(c, lang, say); p.up = !d; if (d) { c = rotated(c, d); notes.push('向き ' + d + '°補正'); p.flip = d; p.nums = null; p.looked = false; } } catch (e) { say(e.message, true); } }
     Object.assign(p, await sheet(c)); res.push(p);
   }
   if (res.length === 2 && res.every(p => p.flip === 180)) { res.reverse(); res[0].brk = !!meta.brk; res[1].brk = false; } return res;
 }
 function add(blobs, mode, meta = {}) {
   const one = blobs.length; return Promise.all(blobs.map((b, i) => enqueue(async () => {
+    if (meta.sample && pages.some(p => !p.sample)) return;
     if (!meta.sample && pages.some(p => p.sample)) { pages = pages.filter(p => !p.sample); past = []; cur = null; }
     const id = uid(); if (one > 1) say(`補正中 ${i + 1}/${one}`); const r = await build(id, b, mode, { ...meta, brk: meta.join ? !pages.length || opened : !i }); if (!meta.sample) mark();
     if (!r.length) { hint('暗くて読めないため、取り込みませんでした'); return; } if (meta.join) opened = false;
@@ -190,7 +209,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=8'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=9'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -320,8 +339,8 @@ async function fromVideo(f) {
 /* ---------- missing and repeated pages ---------- */
 const docOf = id => groups().find(d => d.all.some(p => p.id === id));
 // Pages set aside by hand do not count; blank sheets do, since the book numbers them too.
-function checks() {
-  if (!S.pno) return []; return groups().filter(d => d.all[0].mode !== 'multi').map(d => { const P = d.all.filter(p => !(p.off && p.kept)), r = Check.analyse(P.map(p => ({ id: p.id, src: p.src, nums: p.nums, no: p.no, blank: p.off, text: p.ocr?.text, ref: p }))); const ok = d.all[0].fine || []; r.doc = d; r.few = r.read < 3 && r.total > 2; r.open = r.issues.filter(g => !ok.includes(g.key) && !(r.few && !g.key.startsWith('same:'))); return r; }).filter(r => r.total > 1);
+function checks(all) {
+  if (!S.pno) return []; return groups().filter(d => d.all[0].mode !== 'multi').map(d => { const P = d.all.filter(p => !(p.off && p.kept)), r = Check.analyse(P.map(p => ({ id: p.id, src: p.src, nums: p.nums, no: p.no, blank: p.off, text: p.ocr?.text, ref: p }))); const ok = d.all[0].fine || []; r.doc = d; r.few = r.read < 3 && r.total > 2; r.open = r.issues.filter(g => !ok.includes(g.key) && !(r.few && !g.key.startsWith('same:'))); return r; }).filter(r => all || r.total > 1);
 }
 const look = id => { cur = id; orig = false; quad = null; if (!stream) go('page'); draw(); };
 function reorder(d) { const r = checks().find(e => e.doc.all[0].id === d.all[0].id); if (!r) return; mark(); const L = Check.sorted(d.all, r.numbers), i = pages.indexOf(d.all[0]), h = d.all[0]; if (L[0] !== h) { L[0].brk = h.brk; h.brk = false; for (const k of ['name', 'fine']) { L[0][k] = h[k]; delete h[k]; } } pages.splice(i, L.length, ...L); draw(); persist(); say('ページ番号の順に並べ替えました'); }
