@@ -1,6 +1,6 @@
 // Reads Japanese print line by line with the National Diet Library's recogniser, entirely on this device.
-import * as ort from './reader/ort.js?v=10';
-import './lines.js?v=10';
+import * as ort from './reader/ort.js?v=11';
+import './lines.js?v=11';
 const V = 'reader-1', W = 384, H = 24; let ready = null, tell = () => {};
 // 35MB in all: kept on the device after the first time.
 async function part(name, count) {
@@ -15,14 +15,37 @@ async function load() {
   const chars = [...await part('chars', count)]; ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = false; ort.env.wasm.wasmBinary = (await bytes('engine', 2, count)).buffer;
   const net = await ort.InferenceSession.create(await bytes('model', 4, count), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }); return { net, chars };
 }
-async function read({ w, h, buf, vert, boxes }) {
-  ready ??= load(); ready.catch(() => { ready = null; }); const { net, chars } = await ready, img = { w, h, d: new Uint8ClampedArray(buf) }, { L, g } = boxes ? { L: boxes.map(b => ({ b })), g: Lines.grey(img) } : Lines.find(img, vert), out = [];
-  for (const [i, l] of L.entries()) {
-    tell(`文字を認識中 ${i + 1}/${L.length}行`); const x = new Float32Array(3 * H * W); Lines.strip(g, w, l.b, W, x, 0, H);
-    const o = (await net.run({ [net.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, W]) }))[net.outputNames[0]], K = o.dims[2], d = o.data; let t = '', c = 0, n = 0;
-    for (let p = 0; p < o.dims[1]; p++) { const a = p * K; let k = 0; for (let j = 1; j < K; j++) if (d[a + j] > d[a + k]) k = j; if (!k) break; let s = 0; for (let j = 0; j < K; j++) s += Math.exp(d[a + j] - d[a + k]); t += chars[k - 1]; c += 1 / s; n++; }
-    o.dispose?.(); out.push({ t, c: n ? c / n * 100 : 0, b: l.b, cont: l.cont });
+// The reader learnt from old books and sometimes gives a modern character its former shape.
+const OLD = '亞亜惡悪壓圧圍囲醫医爲為壹壱隱隠榮栄營営衞衛驛駅圓円緣縁艷艶鹽塩奧奥應応橫横歐欧毆殴黃黄溫温穩穏假仮價価畫画會会囘回壞壊懷懐繪絵擴拡殼殻覺覚學学嶽岳樂楽勸勧卷巻寬寛歡歓罐缶觀観關関陷陥顏顔氣気歸帰龜亀僞偽戲戯犧犠舊旧據拠擧挙峽峡挾挟狹狭鄕郷堯尭曉暁區区驅駆勳勲薰薫徑径惠恵溪渓經経繼継莖茎螢蛍輕軽鷄鶏藝芸擊撃缺欠儉倹劍剣圈圏檢検權権獻献縣県險険顯顕驗験嚴厳效効廣広恆恒鑛鉱號号國国黑黒濟済碎砕齋斎劑剤櫻桜册冊雜雑參参慘惨棧桟蠶蚕贊賛殘残絲糸齒歯兒児辭辞濕湿實実舍舎寫写釋釈壽寿收収從従澁渋獸獣縱縦肅粛處処敍叙奬奨將将燒焼稱称證証乘乗剩剰壤壌孃嬢條条淨浄疊畳讓譲釀醸囑嘱觸触寢寝愼慎晉晋眞真盡尽圖図粹粋醉酔隨随髓髄數数樞枢聲声靜静齊斉攝摂竊窃專専戰戦淺浅潛潜纖繊踐践錢銭禪禅雙双壯壮搜捜插挿爭争總総聰聡莊荘裝装騷騒增増臟臓藏蔵屬属續続墮堕體体對対帶帯滯滞臺台瀧滝擇択澤沢單単擔担膽胆團団彈弾斷断癡痴遲遅晝昼蟲虫鑄鋳廳庁聽聴敕勅鎭鎮遞逓鐵鉄轉転點点傳伝黨党盜盗燈灯當当鬭闘德徳獨独讀読屆届貳弐腦脳霸覇廢廃拜拝賣売麥麦發発髮髪拔抜蠻蛮祕秘濱浜甁瓶拂払佛仏竝並變変邊辺寶宝豐豊沒没萬万滿満默黙彌弥藥薬譯訳豫予餘余與与譽誉搖揺樣様謠謡來来賴頼亂乱覽覧龍竜兩両獵猟壘塁勵励禮礼隸隷靈霊齡齢戀恋爐炉勞労樓楼祿禄灣湾說説絕絶稅税脫脱悅悦閱閲銳鋭淸清靑青晴晴敎教每毎海海步歩歷歴曆暦綠緑錄録槪概旣既卽即鄰隣戶戸產産顚顛塡填剝剥吳呉娛娯姬姫尙尚揭掲巢巣彥彦戾戻晚晩橫横淚涙渴渇溫温狀状瘦痩硏研穗穂簞箪繡繍蔣蒋蟬蝉蠟蝋讚讃賤賎遙遥郞郎鄕郷鷗鴎麵麺黃黄嚙噛奬奨拂払增増強強'; const NEW = new Map(); for (let i = 0, c = [...OLD]; i + 1 < c.length; i += 2) if (c[i] !== c[i + 1]) NEW.set(c[i], c[i + 1]);
+for (const c of '龍燈賤讚鄰') NEW.delete(c); // also in use today
+function modern(L) {
+  let old = 0, all = 0; for (const l of L) { l.t = l.t.replace(/[\uf900-\ufaff]/g, c => c.normalize('NFKC')); for (const c of l.t) if (/\p{Script=Han}/u.test(c)) { all++; if (NEW.has(c)) old++; } }
+  if (old && (old < 4 || old < all * 0.05)) for (const l of L) l.t = [...l.t].map(c => NEW.get(c) || c).join(''); return L;
+}
+async function read({ w, h, buf, vert, boxes, ink }) {
+  ready ??= load(); ready.catch(() => { ready = null; }); const { net, chars } = await ready; let img = { w, h, d: new Uint8ClampedArray(buf) }, { L, g } = boxes ? { L: boxes.map(b => ({ b })), g: Lines.grey(img) } : Lines.find(img, vert), out = [], G = ink ? new Uint8Array(ink) : g;
+  const look = async (g, b) => {
+    const x = new Float32Array(3 * H * W); Lines.strip(g, w, b, W, x, 0, H);
+    const o = (await net.run({ [net.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, W]) }))[net.outputNames[0]], K = o.dims[2], d = o.data; let t = '', c = 0, n = 0, low = 1;
+    for (let p = 0; p < o.dims[1]; p++) { const a = p * K; let k = 0; for (let j = 1; j < K; j++) if (d[a + j] > d[a + k]) k = j; if (!k) break; let s = 0; for (let j = 0; j < K; j++) s += Math.exp(d[a + j] - d[a + k]); t += chars[k - 1]; c += 1 / s; low = Math.min(low, 1 / s); n++; }
+    o.dispose?.(); return { t, c: n ? c / n * 100 : 0, n, low };
+  };
+  for (let i = 0, unsure = 0, fine = !!boxes; i < L.length; i++) { const l = L[i]; tell(`文字を認識中 ${i + 1}/${L.length}行`); out.push({ ...await look(G, l.b), b: l.b, cont: l.cont, half: l.half, long: vert && !boxes ? l.b[3] - l.b[1] : l.b[2] - l.b[0], size: l.size });
+    // A blurred page needs shorter pieces: start again with those when the first ones came out unsure.
+    if (!fine) { const e = out[i]; if (e.n && e.low < 0.75) unsure++; if (i === 7 || i === L.length - 1) { fine = true; if (unsure > (i + 1) * 0.45) { L = Lines.find(img, vert, 16).L; out.length = 0; i = -1; } } }
   }
-  return out;
+  if (!boxes) {
+    // Every look costs the same, however short the piece. So long pieces first, and a closer look only where the reader was unsure.
+    // Full-width print has a steady pitch, so the length of a piece tells how many characters it holds. The reader can stutter on repeats or leap over words: read such a piece again in halves.
+    const wide = l => !/[A-Za-z0-9 ]{3}/.test(l.t), P = out.filter(l => l.n > 5 && l.c > 80 && wide(l)).map(l => l.long / l.n / l.size).sort((a, b) => a - b), pitch = P.length > 5 ? P[P.length >> 1] : 0, off = l => pitch ? Math.abs(l.n - l.long / l.size / pitch) : 0;
+    for (const [i, l] of out.entries()) {
+      const bad = pitch && l.n > 3 && wide(l) && off(l) > Math.max(1.6, l.long / l.size / pitch * 0.17), dim = l.n && l.low < 0.75; if (!bad && !dim) continue; let best = l; const fit = q => q.c - (pitch ? Math.max(0, off(q) - 1) * 12 : 0) + (q.low < 0.6 ? 0 : 3);
+      if (l.half) { const A = await look(G, l.half[0]), B = await look(G, l.half[1]), q = { ...l, t: A.t + B.t, n: A.n + B.n, c: (A.c * A.n + B.c * B.n) / Math.max(1, A.n + B.n), low: Math.min(A.low, B.low) }; if (q.n && fit(q) > fit(best)) best = q; }
+      if (ink && (best.low < 0.6 || !l.half)) { const q = { ...best, ...await look(g, l.b) }; if (q.n && fit(q) > fit(best) + 1) best = q; }
+      out[i] = best;
+    }
+    modern(out);
+  }
+  return out.map(({ t, c, b, cont }) => ({ t, c, b, cont }));
 }
 self.onmessage = async e => { const { id } = e.data; tell = note => self.postMessage({ id, note }); try { self.postMessage({ id, lines: await read(e.data) }); } catch (err) { self.postMessage({ id, error: String(err?.message || err) }); } };

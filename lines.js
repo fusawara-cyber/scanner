@@ -37,7 +37,7 @@ const Lines = (() => {
     return rows.sort((a, b) => a.L[0].y0 + a.L[0].y1 - b.L[0].y0 - b.L[0].y1).flatMap(r => r.L);
   }
   // img: a corrected page (white paper). vert: written in columns. Boxes come back in page coordinates.
-  function find(img, vert) {
+  function find(img, vert, most = 26) {
     const { w, h, d } = img, m = new Uint8Array(w * h), g = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) { g[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; m[i] = g[i] < 178 ? 1 : 0; }
     const big = Math.max(w, h) * 0.07, all = components(m, w, h).list.filter(c => c.area > 2 && c.x1 - c.x0 < big && c.y1 - c.y0 < big && !(c.x0 < 2 || c.y0 < 2 || c.x1 > w - 3 || c.y1 > h - 3));
     if (!all.length) return { L: [], size: 0 };
@@ -58,10 +58,14 @@ const Lines = (() => {
       // Reading aids beside the characters are not text of their own.
       return !(t < T * 0.62 && L.some(o => o !== l && o.y1 - o.y0 > t * 1.5 && Math.min(o.x1, l.x1) - Math.max(o.x0, l.x0) > (l.x1 - l.x0) * 0.7 && (vert ? o.y0 - l.y1 < s * 0.45 && o.y0 - l.y1 > -t : Math.abs(o.y0 - l.y1) < s * 0.45))); });
     L = order(L, s);
-    const out = []; for (const l of L) { const t = Math.max(l.y1 - l.y0, s * 0.9), pad = t * 0.08, cut = [l.x0], len = l.x1 - l.x0, parts = Math.ceil(len / t / 46);
+    const out = []; for (const l of L) { const t = Math.max(l.y1 - l.y0, s * 0.9), pad = t * 0.08, cut = [l.x0], len = l.x1 - l.x0, parts = Math.ceil(len / t / most);
       // Very long lines are read in pieces, parted between two characters.
-      if (parts > 1) { const ink = new Uint8Array(Math.ceil(len) + 2); for (const c of l.C) for (let x = c.x0; x < c.x1; x++) ink[x - l.x0] = 1; for (let k = 1; k < parts; k++) { const at = len * k / parts; let b = Math.round(at), r = 1e9; for (let x = Math.round(at - s * 2.5); x < at + s * 2.5; x++) if (!ink[x] && Math.abs(x - at) < r) { r = Math.abs(x - at); b = x; } cut.push(l.x0 + b); } } cut.push(l.x1);
-      for (let k = 1; k < cut.length; k++) { const a = Math.max(0, cut[k - 1] - (k === 1 ? pad : 0)), e = cut[k] + (k === cut.length - 1 ? pad : 0), c = (l.y0 + l.y1) / 2, y0 = c - t / 2 - pad, y1 = c + t / 2 + pad; out.push({ b: (vert ? [w - y1, a, w - y0, e] : [a, y0, e, y1]).map((v, i) => Math.round(Math.max(0, Math.min(v, i % 2 ? h : w)))), cont: k > 1, size: t }); } }
+      if (parts > 1) { const n = Math.ceil(len) + 2, ink = new Uint8Array(n); for (const c of l.C) for (let x = c.x0; x < c.x1; x++) ink[x - l.x0] = 1;
+        // Characters stand at even steps: find the step of this line, so that no cut falls between the two halves of い or 川.
+        const free = x => { const i = Math.round(x); return i < 1 || i > n - 2 ? 0.5 : ink[i] ? 0 : ink[i - 1] || ink[i + 1] ? 0.8 : 1; }; let step = s, top = -1; for (let p = t * 0.8; p <= t * 1.5; p += 0.25) { let b = 0; for (let f = 0; f < p; f += 1) { let v = 0, k = 0; for (let x = f; x < len; x += p) { v += free(x); k++; } b = Math.max(b, v / k); } if (b > top + 0.02) { top = b; step = p; } }
+        let last = 0; for (let k = 1; k < parts; k++) { const at = len * k / parts; let b = -1, r = -1e9; for (let x = Math.max(last + step, Math.round(at - step * 1.6)); x < Math.min(len - step * 0.5, at + step * 1.6); x++) { const i = Math.round(x); if (ink[i]) continue; let v = 0; for (let q = -4; q <= 4; q++) v += q ? free(i + q * step) * (1 - Math.abs(q) * 0.1) : 0; let a = i, e = i; while (a > 0 && !ink[a - 1]) a--; while (e < n - 1 && !ink[e + 1]) e++; v += Math.min(1, (e - a + 1) / t * 2) - Math.abs(x - at) / step * 0.25; if (v > r) { r = v; b = i; } } if (b > 0) { cut.push(l.x0 + b); last = b; } } } cut.push(l.x1);
+      const free = new Uint8Array(Math.ceil(len) + 2).fill(1); for (const c of l.C) for (let x = c.x0; x < c.x1; x++) free[x - l.x0] = 0;
+      for (let k = 1; k < cut.length; k++) { const a = Math.max(0, cut[k - 1] - (k === 1 ? pad : 0)), e = cut[k] + (k === cut.length - 1 ? pad : 0), c = (l.y0 + l.y1) / 2, y0 = c - t / 2 - pad, y1 = c + t / 2 + pad, box = (a, e) => (vert ? [w - y1, a, w - y0, e] : [a, y0, e, y1]).map((v, i) => Math.round(Math.max(0, Math.min(v, i % 2 ? h : w)))), m = (a + e) / 2; let q = 0; for (let x = 0; x < t && !q; x++) for (const v of [m + x, m - x]) if (free[Math.round(v - l.x0)]) { q = Math.round(v); break; } out.push({ b: box(a, e), half: q && e - a > t * 4 ? [box(a, q), box(q, e)] : null, cont: k > 1, size: t }); } }
     return { L: out, size: s, g };
   }
   // One line as the reader wants it: 24 dots high, stretched to the full width, columns laid on their side.
