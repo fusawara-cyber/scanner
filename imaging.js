@@ -709,6 +709,7 @@ function levelled(img, P) {
   let x0 = 0, x1 = 0, y0 = 0, y1 = 0; for (let i = 0; i <= 8; i++) for (const [a, b] of [[i / 8, 0], [i / 8, 1], [0, i / 8], [1, i / 8]]) { const e = back((a - 0.5) * img.w, (b - 0.5) * img.h); if (e) { x0 = Math.min(x0, e[0]); x1 = Math.max(x1, e[0]); y0 = Math.min(y0, e[1]); y1 = Math.max(y1, e[1]); } }
   const lx = img.w * 0.95, ly = img.h * 0.95; x0 = Math.max(x0, -lx); x1 = Math.min(x1, lx); y0 = Math.max(y0, -ly); y1 = Math.min(y1, ly); let W = Math.round(x1 - x0), H = Math.round(y1 - y0); const z = Math.min(1, Math.sqrt(img.w * img.h * 1.25 / (W * H))); W = Math.round(W * z); H = Math.round(H * z);
   const out = remap(img, W, H, (x, y, p) => { at((x / z + x0) * q, (y / z + y0) * q, p); p[0] += img.w / 2; p[1] += img.h / 2; });
+  out.from = (x, y) => { const p = [0, 0]; at((x / z + x0) * q, (y / z + y0) * q, p); return [p[0] + img.w / 2, p[1] + img.h / 2]; };
   out.eye = { x: (-X0 / q - x0) * z, y: (-Y0 / q - y0) * z, f: f / q * z }; return out;
 }
 const inside = (q, x, y, slack) => q.every((a, i) => { const b = q[(i + 1) % 4], n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) / n > -slack; });
@@ -767,10 +768,46 @@ function process(img, o) {
   });
 }
 
-if (typeof module !== 'undefined') module.exports = { components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
-else importScripts('numbers.js?v=9'), self.onmessage = e => {
+/* ---------- what the camera is looking at ---------- */
+// Outlines of the pages in one small frame, quick enough to follow the picture: up to two halves of a book, one sheet, or several slips. Each outline is 16 points, four to a side, starting at a corner; shares of the frame.
+function aim(img, o) {
+  // A phone locked upright but held sideways sees the book on its side: the fold then runs across the frame.
+  if (o.split && !o.flat && !o.side) { const L = glyphs(img); if (L.length > 60) { const b = { x0: 1e9, x1: 0, y0: 1e9, y1: 0 }; for (const [k, f] of [['x0', 0.01], ['x1', 0.99], ['y0', 0.01], ['y1', 0.99]]) { const v = L.map(c => c[k]).sort((p, q) => p - q); b[k] = v[Math.floor((v.length - 1) * f)]; }
+    if ((b.y1 - b.y0) / (b.x1 - b.x0) > 1.08) { const T = transpose(img), g = findGutter(T, new Uint8Array(T.w * T.h).fill(1), { x0: b.y0, x1: b.y1, y0: b.x0, y1: b.x1 }), x = y => g.a + (g.b - g.a) * (y - b.x0) / (b.x1 - b.x0); if (g.shadow && g.deep < -14 && !g.table && L.filter(c => c.y0 < x(c.x) - 1 && c.y1 > x(c.x) + 1).length <= Math.max(3, L.length * 0.015)) { const r = aim(T, { ...o, side: true }); if (r.spread) return { ...r, side: true, pages: r.pages.map(q => q.map(([x, y]) => [y, x])) }; } } } }
+  // Seen from straight above, sides run level and upright; the outline then goes back into the slanted view.
+  if (!o.multi && !o.flat) { const P = level(img); if (P) o = { ...o, vert: P.vert }; if (P && P.c < 0.45 && Math.hypot(P.r[0], P.r[1], P.r[2]) > 0.05) { const v = levelled(img, P), r = aim(v, { ...o, flat: true }); if (r.pages.length) { r.pages = r.pages.map(q => q.map(([x, y]) => { const p = v.from(x * v.w, y * v.h); return [clamp(p[0] / img.w, 0, 1), clamp(p[1] / img.h, 0, 1)]; })); return r; } } }
+  const s = shrink(img, 900), { w, h } = s, A = w * h, L = glyphs(s), { mask, borderL, border } = paperMask(s, o.multi), { lab, list } = components(mask, w, h), out = [];
+  const share = P => P.map(p => [clamp(p[0] / w, 0, 1), clamp(p[1] / h, 0, 1)]), cross = (a, b) => { const z = a.dx * b.dy - a.dy * b.dx; if (Math.abs(z) < 1e-6) return null; const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / z; return [a.x + a.dx * t, a.y + a.dy * t]; };
+  const between = q => { const P = []; for (let i = 0; i < 4; i++) { const a = q[i], b = q[(i + 1) % 4]; for (let k = 0; k < 4; k++) P.push([a[0] + (b[0] - a[0]) * k / 4, a[1] + (b[1] - a[1]) * k / 4]); } return P; };
+  // Clockwise from the upper left.
+  const order = q => { const cx = q.reduce((t, p) => t + p[0], 0) / 4, cy = q.reduce((t, p) => t + p[1], 0) / 4, r = q.slice().sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx)); let k = 0; r.forEach((p, i) => { if (p[0] + p[1] < r[k][0] + r[k][1]) k = i; }); return [...r.slice(k), ...r.slice(0, k)]; };
+  if (o.multi) { for (const c of list) if (c.area > A * 0.006 && Math.min(c.x1 - c.x0, c.y1 - c.y0) > 18) { const q = sheetQuad(keep(lab, c.id), c.area, w, h); if (q) out.push({ c, P: share(between(order(q.quad))) }); } const rowH = median(out.map(e => e.c.y1 - e.c.y0)) * 0.6 || 1; out.sort((a, b) => Math.round((a.c.y0 - b.c.y0) / rowH) || a.c.x0 - b.c.x0); return { pages: out.slice(0, 12).map(e => e.P), n: L.length }; }
+  if (L.length < 40) { const top = list.sort((a, b) => b.area - a.area)[0], q = top && top.area > A * 0.12 && top.area < A * 0.985 && sheetQuad(keep(lab, top.id), top.area, w, h); return { pages: q ? [share(between(order(q.quad)))] : [], n: L.length }; }
+  const at = (k, q) => { const b = L.map(c => c[k]).sort((x, y) => x - y); return b[Math.floor((b.length - 1) * q)]; }, text = { x0: Math.round(at('x0', 0.01)), x1: Math.round(at('x1', 0.99)), y0: Math.round(at('y0', 0.01)), y1: Math.round(at('y1', 0.99)) };
+  let g = null; if (o.split && L.length > 60 && (text.x1 - text.x0) / (text.y1 - text.y0) > 1.08) { g = findGutter(s, new Uint8Array(A).fill(1), text); const f = g.a, e = (g.b - g.a) / (text.y1 - text.y0); g.x = y => f + e * (y - text.y0); if (L.filter(c => c.x0 < g.x(c.y) - 1 && c.x1 > g.x(c.y) + 1).length > Math.max(3, L.length * 0.015) || !g.clear || g.table) g = null; }
+  const line = (P, hor) => { const f = lineFit(P.map(p => hor ? p : [p[1], p[0]])); return hor ? { x: f.x, y: f.y, dx: 1, dy: f.s } : { x: f.y, y: f.x, dx: f.s, dy: 1 }; };
+  const page = side => {
+    const own = (x, y) => !side || (side < 0 ? x < g.x(y) : x > g.x(y)), T = L.filter(c => own(c.x, c.y)); if (T.length < 20) return null; T.size = L.size; T.all = L.all.filter(c => own(c.x, c.y));
+    let im = s; if (side) { im = { w, h, d: s.d.slice() }; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!own(x, y)) im.d[(y * w + x) * 4 + 3] = 254; }
+    const K = printed(im, T), O = outline(im, K, L.size, true), E = {}, gap = { l: K.x0, r: w - 1 - K.x1, t: K.y0, b: h - 1 - K.y1 }, far = {};
+    for (const e of 'lrtb') if (O[e]?.seen) { const c = median(O[e].P.map(p => p[e === 'l' || e === 'r' ? 0 : 1])); far[e] = e === 'l' ? K.x0 - c : e === 'r' ? c - K.x1 : e === 't' ? K.y0 - c : c - K.y1; }
+    // Paper and desk of one colour: where no rim shows, assume a margin like the one opposite.
+    for (const e of 'lrtb') if (O[e] && !O[e].seen && !(side && e === (side < 0 ? 'r' : 'l'))) { const m = Math.min(gap[e], far[{ l: 'r', r: 'l', t: 'b', b: 't' }[e]] ?? L.size * 3), hor = e === 't' || e === 'b', v = e === 'l' ? K.x0 - m : e === 'r' ? K.x1 + m : e === 't' ? K.y0 - m : K.y1 + m; O[e].P = O[e].P.map(p => hor ? [p[0], v] : [v, p[1]]); }
+    for (const e of 'lrtb') { const hor = e === 't' || e === 'b', z = hor ? 0 : 1; if (side && e === (side < 0 ? 'r' : 'l')) { E[e] = [0, 0.25, 0.5, 0.75, 1].map(t => [g.x(t * h), t * h]); continue; } if (!O[e]) return null; E[e] = O[e].P.slice().sort((a, b) => a[z] - b[z]); }
+    const part = (P, end) => { const n = Math.max(3, Math.ceil(P.length * 0.3)); return end ? P.slice(-n) : P.slice(0, n); };
+    let q = null; for (let k = 0; k < 3; k++) { if (q) { const cut = (e, z, a, b) => { const lo = Math.min(a[z], b[z]), hi = Math.max(a[z], b[z]), d = (hi - lo) * 0.03, F = E[e].filter(p => p[z] > lo + d && p[z] < hi - d); if (F.length > 7) E[e] = F; }; cut('t', 0, q[0], q[1]); cut('r', 1, q[1], q[2]); cut('b', 0, q[2], q[3]); cut('l', 1, q[3], q[0]); }
+    q = [cross(line(part(E.t, 0), true), line(part(E.l, 0), false)), cross(line(part(E.t, 1), true), line(part(E.r, 0), false)), cross(line(part(E.b, 1), true), line(part(E.r, 1), false)), cross(line(part(E.b, 0), true), line(part(E.l, 1), false))]; if (q.some(p => !p)) return null; }
+    // Between the corners follow the rim as it was seen.
+    const P = between(q), rim = [['t', 0], ['r', 1], ['b', 0], ['l', 1]]; P.forEach((p, i) => { if (i % 4 === 0) return; const [e, z] = rim[i >> 2], N = E[e].slice().sort((a, b) => Math.abs(a[z] - p[z]) - Math.abs(b[z] - p[z])).slice(0, side && e === (side < 0 ? 'r' : 'l') ? 0 : 5); if (N.length) p[1 - z] = median(N.map(v => v[1 - z])); });
+    return areaOf(q) > A * 0.04 ? { P: share(P), seen: 'lrtb'.split('').filter(e => O[e]?.seen).length } : null;
+  };
+  let R = g ? [page(-1), page(1)] : []; if (R.length < 2 || !R[0] || !R[1]) { g = null; R = [page(0)]; } return { pages: R.filter(Boolean).map(r => r.P), n: L.length, spread: !!g, vert: !!o.vert };
+}
+
+if (typeof module !== 'undefined') module.exports = { aim, components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
+else importScripts('numbers.js?v=10'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
-  try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf) }, components) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) p.nums = Numbers.find(p, components); self.postMessage({ id, pages: r }, [...new Set(r.map(p => p.d.buffer))]); }
+  try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf) }, components) }); if (e.data.aim) return self.postMessage({ id, pages: aim({ w, h, d: new Uint8ClampedArray(buf) }, e.data.aim) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) p.nums = Numbers.find(p, components); self.postMessage({ id, pages: r }, [...new Set(r.map(p => p.d.buffer))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }
 };
 }

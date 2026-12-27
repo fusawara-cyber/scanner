@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#14191e">
 <meta name="apple-mobile-web-app-title" content="スキャナー">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=9"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=9"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=9"><link rel="manifest" href="manifest.json?v=9">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=10"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=10"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=10"><link rel="manifest" href="manifest.json?v=10">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#14191e);--ink:light-dark(#101418,#eef1f3);--dim:light-dark(#56616b,#a3aeb8);--line:light-dark(#d5dade,#36404a);--soft:light-dark(#f1f3f4,#1f262d);--hi:#ffd84a;--stage:light-dark(#3a444e,#090c0f);--bad:light-dark(#b3261e,#ff9d94)}
@@ -31,6 +31,7 @@ label.t input{appearance:none;flex:none;width:42px;height:24px;margin:1px 0 0;bo
 #view{grid-row:5;position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:42px 18px 14px;overflow:hidden}#view.zoom{overflow:auto;display:block}
 #pic{max-width:100%;max-height:100%;box-shadow:0 6px 24px #0007;background:#fff;grid-area:1/1}#view.zoom #pic{max-width:none;max-height:none}
 #video{width:100%;height:100%;object-fit:contain;grid-area:1/1}
+#aim{grid-area:1/1;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .2s}body.cam #aim.on{opacity:1}body.cam #aim.on.old{opacity:.3}body:not(.cam) #aim{display:none}#aim polygon{fill:var(--c);fill-opacity:.2;stroke:var(--c);stroke-width:4;stroke-linejoin:round;vector-effect:non-scaling-stroke}#aim .k{fill:#fff;stroke:var(--c);stroke-width:3;vector-effect:non-scaling-stroke}#aim .n{fill:var(--c)}#aim text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
 #quad{position:absolute;touch-action:none;overflow:visible}#quad polygon{fill:#ffd84a33;stroke:#ffd84a;stroke-width:2}#quad circle{fill:#ffd84a;stroke:#101418;stroke-width:2;cursor:grab}
 #empty{color:#dfe5ea;text-align:center;max-width:26em}
 #tags{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:5px;right:12px;pointer-events:none}#tags span{background:#101418cc;color:#fff;font-size:13px;line-height:1.3;padding:4px 9px;border-radius:4px}#tags .skip{background:var(--hi);color:#101418}
@@ -66,8 +67,8 @@ body.cam #view{padding:0}
 html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body.cam),body.cam{background:#101418}
 @media(pointer:coarse){body{position:fixed;inset:0;width:100%;height:auto!important}claude-header,nav{position:relative;z-index:3;background:var(--bg)}#camtop{background:#101418}#cue{top:auto;bottom:max(14px,env(safe-area-inset-bottom,0px))}}
 </style></head><body data-tab="in">
-<claude-header><img src="icons/icon.svg?v=9" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
-<main id="stage"><div id="camtop" hidden><button id="camstop">終える</button><span id="camn" role="status"></span><button id="camauto"></button><button id="camundo">取り消す</button></div><div id="alert" role="alert" hidden></div><div class="bar" id="tools"></div><div id="strip" aria-label="ページ一覧"></div><div id="view"><div id="busy" hidden><i></i></div><div id="empty">写真やPDFを取り込むと、補正したページがここに並びます。</div><img id="pic" alt="" hidden><video id="video" playsinline muted hidden></video><svg id="quad" hidden></svg><div id="tags"></div><div id="cue" hidden><span></span></div><button id="shutter" aria-label="撮影する" hidden></button><div id="flash"></div></div>
+<claude-header><img src="icons/icon.svg?v=10" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
+<main id="stage"><div id="camtop" hidden><button id="camstop">終える</button><span id="camn" role="status"></span><button id="camauto"></button><button id="camundo">取り消す</button></div><div id="alert" role="alert" hidden></div><div class="bar" id="tools"></div><div id="strip" aria-label="ページ一覧"></div><div id="view"><div id="busy" hidden><i></i></div><div id="empty">写真やPDFを取り込むと、補正したページがここに並びます。</div><img id="pic" alt="" hidden><video id="video" playsinline muted hidden></video><svg id="aim" aria-hidden="true"></svg><svg id="quad" hidden></svg><div id="tags"></div><div id="cue" hidden><span></span></div><button id="shutter" aria-label="撮影する" hidden></button><div id="flash"></div></div>
 </main>
 <section id="side"><nav role="tablist"><button id="tab-page" role="tab">ページ</button><button id="tab-in" role="tab">取り込む</button><button id="tab-fix" role="tab">補正</button><button id="tab-text" role="tab">文字</button><button id="tab-out" role="tab">書き出す</button></nav>
 
@@ -89,6 +90,7 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <div class="sub" data-for="voice"><label class="f"><span>読み取る言葉</span><input type="text" id="s-vgo"></label><label class="f"><span>直前を取り消す言葉</span><input type="text" id="s-vundo"></label><label class="f"><span>カメラを止める言葉</span><input type="text" id="s-vstop"></label><button id="vtest">声を試す</button><p class="note" id="heard" role="status" style="margin-top:8px">言葉は「、」で区切って変えられます。</p><p class="note">音声はお使いのブラウザの音声認識で処理され、ブラウザの提供元に送られることがあります。</p></div>
 <label class="t"><input type="checkbox" id="s-clap"><span>手拍子・大きな音<small>声が使えないブラウザでも使えます。音は端末の中だけで調べます</small></span></label>
 <div class="sub" data-for="clap"><label class="f"><span>音の感度<output id="o-csens"></output></span><input type="range" id="s-csens" min="1" max="10"></label></div>
+<label class="t"><input type="checkbox" id="s-aim"><span>読み取る範囲を枠で表示<small>撮る前に、見つけた紙を色の枠で囲みます。見開きは1ページ目が青、2ページ目が赤です</small></span></label>
 <label class="t"><input type="checkbox" id="s-tap"><span>画面タップ<small>カメラの映像のどこを押しても読み取ります</small></span></label>
 <label class="t"><input type="checkbox" id="s-timer"><span>一定の間隔<small>時間がきたら読み取ります。めくっていなければ見送ります</small></span></label>
 <div class="sub" data-for="timer"><label class="f"><span>間隔<output id="o-every"></output></span><input type="range" id="s-every" min="2" max="30"></label></div>
@@ -137,5 +139,5 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <h3>すべて消す</h3><p class="note">取り込んだページはこのブラウザの中にだけ保存されます。</p><button id="clear">全ページを削除</button>
 </div></section>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="samples.js?v=9"></script><script src="ocr.js?v=9"></script><script src="export.js?v=9"></script><script src="check.js?v=9"></script><script src="app.js?v=9"></script>
+<script src="samples.js?v=10"></script><script src="ocr.js?v=10"></script><script src="export.js?v=10"></script><script src="check.js?v=10"></script><script src="app.js?v=10"></script>
 </body></html>
