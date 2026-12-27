@@ -70,6 +70,7 @@ const Lines = (() => {
     const N = Math.max(1, Math.round((side ? bw : bh) / H)), M = Math.max(1, Math.round((side ? bh : bw) / W));
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let s = 0; for (let a = 0; a < N; a++) for (let c = 0; c < M; c++) { const u = (x + (c + 0.5) / M) / W, v = (y + (a + 0.5) / N) / H; s += side ? get(x1 - v * bw - 0.5, y0 + u * bh - 0.5) : get(x0 + u * bw - 0.5, y0 + v * bh - 0.5); } s = s / (N * M) / 127.5 - 1; const p = at + y * W + x; o[p] = o[p + n] = o[p + 2 * n] = s; }
   }
-  return { find, strip };
+  const grey = ({ w, h, d }) => { const g = new Uint8Array(w * h); for (let i = 0; i < g.length; i++) g[i] = 0.3 * d[i * 4] + 0.59 * d[i * 4 + 1] + 0.11 * d[i * 4 + 2]; return g; };
+  return { find, strip, grey };
 })();
 if (typeof module !== 'undefined') module.exports = Lines; else globalThis.Lines = Lines;

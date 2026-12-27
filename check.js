@@ -29,11 +29,15 @@ const Check = (() => {
     const val = p => p.no ? [p.no] : (p.nums || []).map(c => c.n), pairs = []; for (let i = 1; i < P.length; i++) if (P[i].src === P[i - 1].src && P[i - 2]?.src !== P[i].src && P[i + 1]?.src !== P[i].src) pairs.push(i);
     for (const i of pairs) { const a = val(P[i - 1]), b = val(P[i]); if (a.some(n => b.includes(n - 1))) swapped++; if (a.some(n => b.includes(n + 1))) normal++; }
     if (swapped >= 2 && swapped > normal * 2) { issues.push({ type: 'swap', key: 'swap', ids: [P[0].id], text: '見開きの左右の順番が逆のようです' }); for (const i of pairs) [P[i - 1], P[i]] = [P[i], P[i - 1]]; }
+    // Two pages of one photo always follow each other: what one side shows tells the other. Told, not read, so it never raises an alarm by itself.
+    const told = new Map(); for (const i of pairs) for (const [f, t, d] of [[P[i - 1], P[i], 1], [P[i], P[i - 1], -1]]) if (!t.no) for (const c of f.no ? [{ n: f.no, q: 1.5 }] : f.nums || []) if (c.q >= 0.65 && c.n + d > 0) { const m = told.get(t.id) || []; m.push({ n: c.n + d, q: Math.min(0.6, c.q * 0.5) }); told.set(t.id, m); }
+    const heard = (p, n) => p.no === n || (p.nums || []).some(c => c.n === n);
+    P = P.map(p => { const m = told.get(p.id); if (!m) return p; const N = (p.nums || []).map(c => ({ ...c })); for (const e of m) { const c = N.find(c => c.n === e.n); if (c) c.q += 0.25; else N.push(e); } return { ...p, nums: N, own: p.nums, ref: p.ref || p }; });
     const L = follow(P), seen = new Map(), missing = new Set(); let dup = null, order = null;
     // How many neighbours agree with each number. A jump seen on one page only is reported as unsure.
-    const run = new Array(L.length).fill(1); for (let k = 0; k < L.length;) { let e = k; while (e + 1 < L.length && L[e + 1].n - L[e].n === L[e + 1].i - L[e].i) e++; for (let q = k; q <= e; q++) run[q] = e - k + 1; k = e + 1; }
+    const run = new Array(L.length).fill(1); for (let k = 0; k < L.length;) { let e = k; while (e + 1 < L.length && L[e + 1].n - L[e].n === L[e + 1].i - L[e].i) e++; const real = L.slice(k, e + 1).filter(c => heard({ no: P[c.i].no, nums: P[c.i].own || P[c.i].nums }, c.n)).length; for (let q = k; q <= e; q++) run[q] = real; k = e + 1; }
     L.forEach((c, k) => {
-      const p = P[c.i], a = L[k - 1]; at.set(p.id, { n: c.n, read: true }); const sure = !!p.no || run[k] > 1;
+      const p = P[c.i], a = L[k - 1]; at.set(p.id, { n: c.n, read: heard({ no: p.no, nums: p.own || p.nums }, c.n) }); const sure = !!p.no || run[k] > 1;
       if (a) { const d = c.n - a.n, w = c.i - a.i;
         if (d === w) for (let q = 1; q < w; q++) at.set(P[a.i + q].id, { n: a.n + q, read: false });
         if (seen.has(c.n)) { if (dup && dup.end === k - 1 && c.n === dup.b + 1) { dup.b = c.n; dup.end = k; dup.ids.push(p.id); dup.sure ||= sure; } else issues.push(dup = { type: 'dup', a: c.n, b: c.n, end: k, ids: [p.id], first: seen.get(c.n), sure }); }
@@ -49,7 +53,7 @@ const Check = (() => {
     for (const g of issues) { if (g.type === 'dup') g.text = `${range(g.a, g.b)}ページが重複しています`; if (g.type === 'order') g.text = `${g.a}ページの後に${g.b}ページがあります。順番が違うか、番号が振り直されています`; if (g.type === 'extra') g.text = `${g.a}ページと${g.b}ページの間に、番号の合わないページが${g.count}枚あります`; g.key ??= `${g.type}:${g.a}-${g.b}`; g.sure ??= true; }
     // Unnumbered pages: the same words twice within a few sheets means the page was taken twice.
     const flagged = new Set(issues.filter(g => g.type === 'dup').flatMap(g => g.ids)); for (let i = 1; i < P.length; i++) for (let j = Math.max(0, i - 3); j < i; j++) { const a = at.get(P[i].id), b = at.get(P[j].id); if (flagged.has(P[i].id) || (a?.read && b?.read) || P[i].src === P[j].src) continue; if (alike(P[i], P[j]) > .86) { flagged.add(P[i].id); issues.push({ type: 'dup', key: 'same:' + P[j].id + P[i].id, ids: [P[i].id], first: P[j].id, sure: true, text: '前と同じ内容のページがあります（番号は読めていません）' }); } }
-    const ns = L.map(c => c.n); return { numbers: at, issues: issues.filter(g => !g.drop), read: L.length, total: P.filter(p => !p.blank).length, lo: ns.length ? Math.min(...ns) : 0, hi: ns.length ? Math.max(...ns) : 0 };
+    const ns = L.map(c => c.n); return { numbers: at, issues: issues.filter(g => !g.drop), read: [...at.values()].filter(e => e.read).length, total: P.filter(p => !p.blank).length, lo: ns.length ? Math.min(...ns) : 0, hi: ns.length ? Math.max(...ns) : 0 };
   }
   // Order by number; a page without one stays behind the page it followed.
   function sorted(P, numbers) { let last = 0; return P.map((p, i) => ({ p, i, n: last = numbers.get(p.id)?.n ?? last })).sort((a, b) => a.n - b.n || a.i - b.i).map(e => e.p); }

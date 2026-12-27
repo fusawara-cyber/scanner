@@ -35,9 +35,9 @@ const OCR = (() => {
   const K = 'readerFell', held = () => { try { return JSON.parse(localStorage[K] || '{}'); } catch { return {}; } }, was = held(), falls = was.on && Date.now() - was.t < 864e5 ? (was.n || 0) + 1 : was.t && Date.now() - was.t < 864e5 ? was.n || 0 : 0;
   let done = false; const fell = () => falls > 1, mark = on => { if (!on) done = true; try { localStorage[K] = JSON.stringify({ on, n: done ? 0 : falls, t: Date.now() }); } catch {} };
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
-  function ask(canvas, vert, note) {
-    if (!rw) { rw = new Worker('reader.js?v=7', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
-    const id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert }, [d.data.buffer]); });
+  function ask(canvas, vert, note, boxes) {
+    if (!rw) { rw = new Worker('reader.js?v=8', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    const id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert, boxes }, [d.data.buffer]); });
   }
   async function japanese(canvas, vert, note) {
     const L = []; for (const l of await ask(canvas, vert, note)) { const t = l.t.trim(); if (!t || l.c < 35 || (t.length < 3 && l.c < 75) || !/[\p{L}\p{N}]/u.test(t) || /^(.)(?:\s*\1){4,}$/u.test(t)) continue; const p = L[L.length - 1]; if (l.cont && p) { p.c = (p.c * p.t.length + l.c * t.length) / (p.t.length + t.length); p.t += t; p.b = [Math.min(p.b[0], l.b[0]), Math.min(p.b[1], l.b[1]), Math.max(p.b[2], l.b[2]), Math.max(p.b[3], l.b[3])]; } else L.push({ t, b: l.b, c: l.c }); }
@@ -55,7 +55,7 @@ const OCR = (() => {
   function marginBits(c) {
     const out = [], W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true });
     for (const y0 of [Math.round(H * 0.875), Math.round(H * 0.012)]) {
-      const h = Math.round(H * 0.113), d = g.getImageData(0, y0, W, h).data, raw = (x, y) => d[(y * W + x) * 4 + 1] < 150, m = Math.round(W * 0.03), rows = [], edge = new Uint8Array(W); // The shadow of the fold runs the whole height: ignore those columns.
+      const h = Math.round(H * 0.113), d = g.getImageData(0, y0, W, h).data, dark = (() => { const n = new Uint32Array(256); let t = 0, k = 0, i = 255; for (let p = 1; p < d.length; p += 4) { n[d[p]]++; t++; } for (; i > 0 && k < t * 0.4; i--) k += n[i]; return Math.max(110, Math.min(195, i * 0.76)); })(), raw = (x, y) => d[(y * W + x) * 4 + 1] < dark, m = Math.round(W * 0.03), rows = [], edge = new Uint8Array(W); // The shadow of the fold runs the whole height: ignore those columns.
       for (let x = m; x < W - m; x++) { let n = 0, run = 0; for (let y = 0; y < h; y++) { run = raw(x, y) ? run + 1 : 0; n = Math.max(n, run); } if (n > h * 0.4) for (let q = -6; q <= 6; q++) edge[x + q] = 1; }
       const ink = (x, y) => !edge[x] && raw(x, y); let r = null;
       for (let y = 0; y < h; y++) { let n = 0; for (let x = m; x < W - m; x++) n += ink(x, y); if (n) { if (r && y - r[1] <= 3) r[1] = y; else rows.push(r = [y, y]); } }
@@ -64,7 +64,10 @@ const OCR = (() => {
     } return out.sort((a, b) => Math.min(a.n, 6) - Math.min(b.n, 6)).slice(0, 6); // A page number stands alone; the ends of text columns come in crowds.
   }
   const pageNo = (canvas, code, note) => serial(async () => {
-    const bits = marginBits(canvas), out = []; if (!bits.length) return out; const w = await engine(code === 'jpn_vert' ? 'jpn' : code, note);
+    const bits = marginBits(canvas), out = []; if (!bits.length) return out;
+    // Once the Japanese reader is loaded it is the better judge of small digits.
+    if (rw && done && broken < 2) try { for (const l of await ask(canvas, false, note, bits.map(b => { const e = b.h * 0.25; return [Math.max(0, b.x - e), Math.max(0, b.y - e), Math.min(canvas.width - 1, b.x + b.w + e), Math.min(canvas.height - 1, b.y + b.h + e)].map(Math.round); }))) { const t = l.t.normalize('NFKC').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); if (/^[1-9]\d{0,3}$/.test(t) && l.c > 60) out.push({ n: +t, q: l.c > 85 ? 0.95 : 0.7 }); } if (out.length) return out; } catch (e) { console.warn('reader', e); }
+    const w = await engine(code === 'jpn_vert' ? 'jpn' : code, note);
     await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' });
     // An unsure reading is tried again at other sizes. Unsure numbers still help, as the check weighs them against their neighbours.
     try { for (const b of bits) { let best = null; for (const px of [48, 36, 64]) { const k = px / b.h, c = document.createElement('canvas'); c.width = b.w * k + 60; c.height = px + 60; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, b.x - 2, b.y - 2, b.w + 4, b.h + 4, 28, 28, (b.w + 4) * k, (b.h + 4) * k); const { data } = await w.recognize(c), t = data.text.replace(/\s/g, ''); if (/^[1-9]\d{0,3}$/.test(t) && data.confidence > (best?.c ?? 30)) best = { n: +t, c: data.confidence }; if (best?.c > 75) break; } if (best) out.push({ n: best.n, q: best.c > 55 ? 0.95 : 0.7 }); } }

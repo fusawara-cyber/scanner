@@ -1,6 +1,6 @@
 // Reads Japanese print line by line with the National Diet Library's recogniser, entirely on this device.
-import * as ort from './reader/ort.js?v=7';
-import './lines.js?v=7';
+import * as ort from './reader/ort.js?v=8';
+import './lines.js?v=8';
 const V = 'reader-1', W = 384, H = 24; let ready = null, tell = () => {};
 // 35MB in all: kept on the device after the first time.
 async function part(name, count) {
@@ -15,8 +15,8 @@ async function load() {
   const chars = [...await part('chars', count)]; ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = false; ort.env.wasm.wasmBinary = (await bytes('engine', 2, count)).buffer;
   const net = await ort.InferenceSession.create(await bytes('model', 4, count), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }); return { net, chars };
 }
-async function read({ w, h, buf, vert }) {
-  ready ??= load(); ready.catch(() => { ready = null; }); const { net, chars } = await ready, { L, g } = Lines.find({ w, h, d: new Uint8ClampedArray(buf) }, vert), out = [];
+async function read({ w, h, buf, vert, boxes }) {
+  ready ??= load(); ready.catch(() => { ready = null; }); const { net, chars } = await ready, img = { w, h, d: new Uint8ClampedArray(buf) }, { L, g } = boxes ? { L: boxes.map(b => ({ b })), g: Lines.grey(img) } : Lines.find(img, vert), out = [];
   for (const [i, l] of L.entries()) {
     tell(`文字を認識中 ${i + 1}/${L.length}行`); const x = new Float32Array(3 * H * W); Lines.strip(g, w, l.b, W, x, 0, H);
     const o = (await net.run({ [net.inputNames[0]]: new ort.Tensor('float32', x, [1, 3, H, W]) }))[net.outputNames[0]], K = o.dims[2], d = o.data; let t = '', c = 0, n = 0;
