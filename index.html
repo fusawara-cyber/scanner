@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>スキャナーアプリ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-title" content="スキャナー">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14191e);--ink:light-dark(#101418,#eef1f3);--dim:light-dark(#56616b,#a3aeb8);--line:light-dark(#d5dade,#36404a);--soft:light-dark(#f1f3f4,#1f262d);--hi:#ffd84a;--stage:light-dark(#3a444e,#090c0f);--bad:light-dark(#b3261e,#ff9d94)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:500 15px/1.6 Manrope,"Zen Kaku Gothic New","Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) clamp(320px,34vw,430px);overflow:hidden}
+claude-header{grid-column:1/-1;display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0;font-weight:700;white-space:nowrap}h2{font-size:18px;line-height:1.3;margin:0 0 10px}h3{font-size:15px;margin:22px 0 6px}p{margin:0 0 10px}
+#status{flex:1;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+button,select,input,textarea,.btn{font:inherit;color:inherit}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:6px 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);cursor:pointer;text-align:center;line-height:1.3}
+button:hover,.btn:hover{border-color:var(--ink)}button:disabled{opacity:.4;cursor:default}
+.go{background:var(--hi);border-color:var(--hi);color:#101418;font-weight:700}
+:focus-visible,.btn:focus-within{outline:3px solid #2b7de0;outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=text],select,textarea{width:100%;font-size:16px;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+textarea{line-height:1.6;resize:vertical}input[type=range]{width:100%;accent-color:#d9a900;height:28px;margin:0}
+label.f{display:block;margin:10px 0}label.f>span{display:flex;justify-content:space-between;font-size:14px;margin-bottom:2px}
+label.t{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}label.t small{display:block;color:var(--dim);font-size:13px;line-height:1.45}
+label.t input{appearance:none;flex:none;width:42px;height:24px;margin:1px 0 0;border-radius:12px;background:light-dark(#aab3bb,#4d5862);position:relative;cursor:pointer;transition:background .15s}label.t input::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}label.t input:checked{background:var(--hi)}label.t input:checked::after{left:21px;background:#101418}
+.row{display:flex;flex-wrap:wrap;gap:8px}.row>*{flex:1 1 auto}.note{font-size:13px;color:var(--dim)}.bad{color:var(--bad)}
+#stage{background:var(--stage);display:grid;grid-template-rows:auto auto auto auto minmax(0,1fr);position:relative}
+#view{grid-row:5;position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:42px 18px 14px;overflow:hidden}#view.zoom{overflow:auto;display:block}
+#pic{max-width:100%;max-height:100%;box-shadow:0 6px 24px #0007;background:#fff;grid-area:1/1}#view.zoom #pic{max-width:none;max-height:none}
+#video{width:100%;height:100%;object-fit:contain;grid-area:1/1}
+#quad{position:absolute;touch-action:none;overflow:visible}#quad polygon{fill:#ffd84a33;stroke:#ffd84a;stroke-width:2}#quad circle{fill:#ffd84a;stroke:#101418;stroke-width:2;cursor:grab}
+#empty{color:#dfe5ea;text-align:center;max-width:26em}
+#tags{position:absolute;left:12px;top:12px;display:flex;flex-wrap:wrap;gap:5px;right:12px;pointer-events:none}#tags span{background:#101418cc;color:#fff;font-size:13px;line-height:1.3;padding:4px 9px;border-radius:4px}#tags .skip{background:var(--hi);color:#101418}
+.bar{display:flex;gap:4px;justify-content:center;flex-wrap:wrap;padding:6px 10px}.bar button{background:none;border-color:transparent;color:#fff;font-size:14px;padding:6px 10px}.bar button:hover{border-color:#fff8}.bar button[aria-pressed=true]{background:#fff;color:#101418}.bar .go{background:var(--hi);color:#101418}
+#strip{display:flex;gap:8px;overflow-x:auto;padding:8px 12px;background:#0003}
+#strip button{flex:none;flex-direction:column;gap:3px;padding:4px;border:2px solid transparent;background:none;color:#fff;font-size:13px;min-height:0}#strip img{height:74px;max-width:110px;object-fit:contain;background:#fff;display:block}#strip [aria-current=true]{border-color:var(--hi)}#strip .off img{opacity:.35}#strip .brk{margin-left:10px;position:relative}#strip .brk::before{content:"";position:absolute;left:-12px;top:4px;bottom:4px;width:2px;background:#fff6}
+#side{display:grid;grid-template-rows:auto minmax(0,1fr);border-left:1px solid var(--line)}
+nav{display:flex;border-bottom:1px solid var(--line)}nav button{flex:1;border:0;border-radius:0;border-bottom:3px solid transparent;padding:6px 4px;white-space:nowrap}nav button[aria-selected=true]{border-color:var(--hi);font-weight:700}#tab-page{display:none}
+.pane{overflow-y:auto;padding:18px 18px 40px}
+#modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px}#modes button{flex-direction:column;padding:10px 4px;gap:4px;font-size:14px}#modes button[aria-pressed=true]{background:var(--hi);border-color:var(--hi);color:#101418;font-weight:700}#modes svg{width:38px;height:30px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+#drop{border:2px dashed var(--line);border-radius:8px;padding:16px;text-align:center;margin-bottom:12px}#drop.over{border-color:var(--hi);background:var(--soft)}
+#live{height:10px;background:var(--soft);border-radius:5px;overflow:hidden;margin:6px 0}#live i{display:block;height:100%;width:0;background:var(--hi)}
+kbd{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:4px;padding:1px 7px;background:var(--soft)}
+.sub{padding:8px 0 12px 52px;border-bottom:1px solid var(--line)}.sub p{margin:0 0 8px}.t:has(+.sub:not([hidden])){border-bottom:0}
+#cue{position:absolute;left:12px;right:12px;top:12px;text-align:center;pointer-events:none}#cue span{display:inline-block;background:#101418e0;color:#fff;font-size:17px;font-weight:700;padding:8px 16px;border-radius:6px}
+#alert{background:var(--hi);color:#101418;font-weight:700;display:flex;align-items:center;gap:10px;padding:6px 14px;line-height:1.4}#alert span{flex:1}#alert button{background:#101418;color:#fff;border-color:#101418;white-space:nowrap}
+.chk p{margin:0 0 4px}.chk>p:first-child{font-weight:700}.warn{background:var(--hi);color:#101418;padding:6px 10px;border-radius:6px}.issue{padding:10px 0;border-top:1px solid var(--line)}.issue p{margin-bottom:8px}#strip small{font-size:13px;color:#cfd7de;line-height:1}#strip .hot small,#strip .hot{color:var(--hi)}#strip .hot img{outline:3px solid var(--hi)}
+#camtop{display:flex;align-items:center;gap:10px;padding:8px 12px;color:#fff}#camtop span{flex:1;text-align:center;font-weight:700;font-size:14px;line-height:1.3}#camtop button{background:none;border-color:#fff8;color:#fff;padding:6px 10px;white-space:nowrap}#camtop #camauto[aria-pressed=true]{background:var(--hi);border-color:var(--hi);color:#101418;font-weight:700}
+#shutter{position:absolute;right:max(14px,env(safe-area-inset-right,0px));top:52%;width:78px;height:78px;padding:0;border-radius:50%;background:#fff;border:6px solid var(--hi);box-shadow:0 0 0 3px #101418;touch-action:manipulation}#shutter:active{background:var(--hi)}
+body.cam #tools,body.cam #strip{display:none}
+.doc{padding:12px 0;border-bottom:1px solid var(--line)}.doc p{margin:4px 0 8px}
+#busy{position:absolute;left:0;right:0;top:0;height:4px;overflow:hidden;z-index:2}#busy i{display:block;height:100%;width:30%;background:var(--hi);animation:run 1.1s linear infinite}@keyframes run{from{margin-left:-30%}to{margin-left:100%}}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}#flash.on{animation:fl .25s}@keyframes fl{from{opacity:.8}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:3s!important;transition:none!important}#flash.on{animation:none}}
+@media(max-width:639px){body{display:flex;flex-direction:column}#side{display:contents}nav{order:0}nav button{font-size:14px;min-height:46px}#stage,.pane{order:1;flex:1}#tab-page{display:flex}body:not([data-tab=page]) #stage{display:none}#view{padding:40px 12px 96px;place-items:start center}#strip img{height:52px}.bar{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto}.bar button{flex:none}
+body.cam nav,body.cam .pane,body.cam claude-header{display:none}body.cam #stage{display:grid}}
+@media(max-height:560px) and (min-width:640px){#shutter{top:20%}body.cam{grid-template:minmax(0,1fr)/minmax(0,1fr)}body.cam #side,body.cam claude-header{display:none}#strip img{height:40px}}
+.pane{padding-bottom:140px}body.cam #view{padding:0}
+</style></head><body data-tab="in">
+<claude-header><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
+<main id="stage"><div id="camtop" hidden><button id="camstop">終える</button><span id="camn" role="status"></span><button id="camauto"></button><button id="camundo">取り消す</button></div><div id="alert" role="alert" hidden></div><div class="bar" id="tools"></div><div id="strip" aria-label="ページ一覧"></div><div id="view"><div id="busy" hidden><i></i></div><div id="empty">写真やPDFを取り込むと、補正したページがここに並びます。</div><img id="pic" alt="" hidden><video id="video" playsinline muted hidden></video><svg id="quad" hidden></svg><div id="tags"></div><div id="cue" hidden><span></span></div><button id="shutter" aria-label="撮影する" hidden></button><div id="flash"></div></div>
+</main>
+<section id="side"><nav role="tablist"><button id="tab-page" role="tab">ページ</button><button id="tab-in" role="tab">取り込む</button><button id="tab-fix" role="tab">補正</button><button id="tab-text" role="tab">文字</button><button id="tab-out" role="tab">書き出す</button></nav>
+
+<div class="pane" id="p-in">
+<h2>何をスキャンしますか</h2><div id="modes"></div>
+<h3 style="margin-top:0">連続撮影（本を上から撮る）</h3>
+<div class="row"><button id="cam" class="go">カメラを開始</button><button id="shot" disabled>撮影する</button></div>
+<p class="note" id="camnote" style="margin-top:8px" role="status">下で選んだ合図で、次のページを読み取ります。</p>
+<div id="live" hidden><i></i></div>
+<h3>写真やファイルから</h3>
+<div id="drop"><p>写真・PDF・動画をここにドロップ</p><div class="row"><label class="btn go">ファイルを選ぶ<input type="file" id="file" multiple accept="image/*,application/pdf,video/*"></label><label class="btn">カメラアプリで撮る<input type="file" id="snap" accept="image/*" capture="environment"></label></div></div>
+<h3>読み取りの合図（いくつでも選べます）</h3>
+<label class="t"><input type="checkbox" id="s-turn"><span>自動<small>ページをめくって手を止めると読み取ります</small></span></label>
+<div class="sub" data-for="turn"><label class="f"><span>めくり検知の感度<output id="o-sens"></output></span><input type="range" id="s-sens" min="1" max="10"></label></div>
+<label class="t"><input type="checkbox" id="s-pedal"><span>フットペダル・キー<small>キーボードとして認識されるUSB・Bluetoothペダル</small></span></label>
+<div class="sub" data-for="pedal"><p>読み取り <kbd id="k-shot"></kbd>　取り消し <kbd id="k-undo"></kbd></p><div class="row"><button id="b-shot">読み取りペダルを登録</button><button id="b-undo">取り消しペダルを登録</button></div></div>
+<label class="t"><input type="checkbox" id="s-voice"><span>声<small>「よし」「OK」などの言葉で読み取ります</small></span></label>
+<div class="sub" data-for="voice"><label class="f"><span>読み取る言葉</span><input type="text" id="s-vgo"></label><label class="f"><span>直前を取り消す言葉</span><input type="text" id="s-vundo"></label><label class="f"><span>カメラを止める言葉</span><input type="text" id="s-vstop"></label><button id="vtest">声を試す</button><p class="note" id="heard" role="status" style="margin-top:8px">言葉は「、」で区切って変えられます。</p><p class="note">音声はお使いのブラウザの音声認識で処理され、ブラウザの提供元に送られることがあります。</p></div>
+<label class="t"><input type="checkbox" id="s-clap"><span>手拍子・大きな音<small>声が使えないブラウザでも使えます。音は端末の中だけで調べます</small></span></label>
+<div class="sub" data-for="clap"><label class="f"><span>音の感度<output id="o-csens"></output></span><input type="range" id="s-csens" min="1" max="10"></label></div>
+<label class="t"><input type="checkbox" id="s-tap"><span>画面タップ<small>カメラの映像のどこを押しても読み取ります</small></span></label>
+<label class="t"><input type="checkbox" id="s-timer"><span>一定の間隔<small>時間がきたら読み取ります。めくっていなければ見送ります</small></span></label>
+<div class="sub" data-for="timer"><label class="f"><span>間隔<output id="o-every"></output></span><input type="range" id="s-every" min="2" max="30"></label></div>
+<label class="f"><span>手が止まってから読み取るまで（自動・一定の間隔）<output id="o-wait"></output></span><input type="range" id="s-wait" min="3" max="25"></label>
+<h3>見本で試す</h3><div class="row"><button data-s="book">本の見開き</button><button data-s="duplex">両面の請求書</button><button data-s="receipts">レシートと名刺</button></div>
+</div>
+
+<div class="pane" id="p-fix" hidden>
+<h2>自動補正</h2>
+<div class="row" style="margin-bottom:8px"><button id="redo1">この原稿に反映</button><button id="redo" class="go">すべてに反映</button></div>
+<div id="toggles"></div>
+<label class="t"><input type="checkbox" id="s-light"><span>軽い動作<small>スマホ・タブレット向け。画像を少し小さくし、本文の文字認識は保存するときに行います</small></span></label>
+<label class="f"><span>とじ方向</span><select id="s-rtl"><option value="">左とじ（左ページが先）</option><option value="1">右とじ（右ページが先・縦書き）</option></select></label>
+<label class="f"><span>色</span><select id="s-color"><option value="color">カラー</option><option value="gray">グレー</option><option value="mono">白黒</option><option value="raw">元の色のまま</option></select></label>
+<label class="f"><span>裏写り除去<output id="o-bleed"></output></span><input type="range" id="s-bleed" min="0" max="100" step="5"></label>
+<label class="f"><span>文字くっきり<output id="o-crisp"></output></span><input type="range" id="s-crisp" min="0" max="100" step="5"></label>
+<label class="f"><span>白紙とみなす基準</span><select id="s-blank"><option value="0.01">厳しめ（ほぼ真っ白だけ）</option><option value="0.04">標準</option><option value="0.15">ゆるめ（ページ番号だけの紙も）</option></select></label>
+<label class="f"><span>解像度の上限（長辺）</span><select id="s-max"><option value="2400">2400px・軽い</option><option value="3400">3400px・標準</option><option value="5000">5000px・細かい文字</option></select></label>
+</div>
+
+<div class="pane" id="p-text" hidden>
+<h2>文字認識（OCR）</h2>
+<label class="f"><span>原稿の言語</span><select id="s-lang"><option value="jpn">日本語・横書き</option><option value="jpn_vert">日本語・縦書き</option><option value="eng">英語</option></select></label>
+<label class="t"><input type="checkbox" id="s-auto"><span>取り込んだら自動で認識<small>ファイル名の自動作成と、PDF内検索に使います</small></span></label>
+<div class="row" style="margin-top:12px"><button id="ocrall">全ページを認識</button><button id="ai" class="go" hidden>Claudeで高精度に読む</button></div>
+<p class="note" style="margin-top:8px" id="ainote" hidden>「Claudeで高精度に読む」は、表示中のページ画像をClaudeに送ります。通常の認識は端末の中だけで行います。</p>
+<label class="f"><span><b id="pt">このページの文字</b><output id="conf"></output></span><textarea id="text" rows="12" placeholder="認識した文字がここに出ます。直接直せます。"></textarea></label>
+<button id="copy">文字をコピー</button><p id="codes" class="note" style="margin-top:10px"></p>
+</div>
+
+<div class="pane" id="p-out" hidden>
+<h2>ページの抜け・重複</h2>
+<div id="checks"></div>
+<label class="t"><input type="checkbox" id="s-pno"><span>ページ番号を確認する<small>余白に印刷された番号を読み、抜け・重複・順番違いを探します</small></span></label>
+<label class="t"><input type="checkbox" id="s-alarm"><span>撮影中に音と文字で知らせる<small>前後のページと照らし合わせて、確かなときだけ鳴ります</small></span></label>
+<label class="f"><span>表示中のページの番号（違っていたら入力）</span><input type="text" inputmode="numeric" id="pno"></label>
+<button id="recheck">まだ調べていないページを調べる</button>
+<h2 style="margin-top:28px">書き出す</h2>
+<div class="row"><label class="f"><span>形式</span><select id="s-fmt"><option value="pdf">PDF（文字検索つき）</option><option value="docx">Word</option><option value="xlsx">Excel</option><option value="txt">テキスト</option><option value="jpg">JPEG画像</option></select></label></div>
+<div id="docs"></div>
+<div class="row" style="margin-top:14px"><button id="zip" class="go">フォルダ分けしてまとめて保存（ZIP）</button></div>
+<h3>ファイル名の付け方</h3>
+<label class="f"><span>ひな型</span><input type="text" id="s-tpl"></label><p class="note">使える項目：{日付} {種類} {題名} {バーコード} {連番}</p>
+<label class="f"><span>仕分けルール（言葉 → フォルダ）</span><textarea id="s-rules" rows="6"></textarea></label>
+<h3>すべて消す</h3><p class="note">取り込んだページはこのブラウザの中にだけ保存されます。</p><button id="clear">全ページを削除</button>
+</div></section>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="samples.js"></script><script src="ocr.js"></script><script src="export.js"></script><script src="check.js"></script><script src="app.js"></script>
+</body></html>
