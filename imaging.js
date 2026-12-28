@@ -758,7 +758,7 @@ function enhance(img, o) {
     d[j] = img.d[j] * 252 / Math.max(30, c[0]); d[j + 1] = img.d[j + 1] * 252 / Math.max(30, c[1]); d[j + 2] = img.d[j + 2] * 252 / Math.max(30, c[2]); d[j + 3] = 255; G[i] = lum(d, j);
   }
   for (let i = 0; i < n; i++) if (img.d[i * 4 + 3] === 254) { d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = 255; G[i] = 255; }
-  const rimmed = o.crop && !o.quad; let grain = null; if (o.color !== 'raw') { const Z = clearHaze(img, d, G, w, h, bg); if (Z.noise > 0.8) { const V = new Float32Array(Z.W * Z.H); for (let j = 0; j < V.length; j++) V[j] = Z.noise * 252 / Math.max(30, bg.at((j % Z.W + 0.5) * Z.st, ((j / Z.W | 0) + 0.5) * Z.st)) * (Z.F ? Z.F[j] : 1); grain = (x, y) => V[(y / Z.st | 0) * Z.W + (x / Z.st | 0)]; calm(d, G, w, h, grain); } deepen(img, d, G, w, h); }
+  const rimmed = o.crop; let grain = null; if (o.color !== 'raw') { const Z = clearHaze(img, d, G, w, h, bg); if (Z.noise > 0.8) { const V = new Float32Array(Z.W * Z.H); for (let j = 0; j < V.length; j++) V[j] = Z.noise * 252 / Math.max(30, bg.at((j % Z.W + 0.5) * Z.st, ((j / Z.W | 0) + 0.5) * Z.st)) * (Z.F ? Z.F[j] : 1); grain = (x, y) => V[(y / Z.st | 0) * Z.W + (x / Z.st | 0)]; calm(d, G, w, h, grain); } deepen(img, d, G, w, h); }
   const hist = new Array(256).fill(0); let nk = 0; for (let i = 0; i < n; i++) if (G[i] < 225) { hist[G[i]]++; nk++; }
   let acc = 0, dark = 0; for (; dark < 225 && acc < nk * 0.06; dark++) acc += hist[dark]; if (nk < n * 0.00003) dark = 60;
   const b = o.bleed / 100, weak = 238, strong = Math.min(dark + (255 - dark) * (0.72 - 0.3 * b), 200);
@@ -871,7 +871,7 @@ function coarse(s, b, x, q) {
 function process(img, o) {
   const s = shrink(img, 900), k = img.w / s.w, up = q => q.map(p => [p[0] * k, p[1] * k]), A = s.w * s.h, parts = [];
   const add = (im, notes, crop, eye, fold) => parts.push({ im, notes, crop, eye, fold });
-  if (o.quad) add(warpQuad(img, o.quad), ['手動切り出し'], false);
+  if (o.quad) add(warpQuad(img, o.quad), ['手動切り出し'], false, undefined, o.half === 'l' ? 'r' : o.half === 'r' ? 'l' : undefined);
   else {
     if (!o.multi && !o.level && (o.deskew || o.dewarp || o.crop)) { const P = level(img); if (P && P.c < 0.45 && (Math.hypot(P.r[0], P.r[1]) > 0.02 || Math.abs(P.r[2]) > 0.02)) { const L = levelled(img, P), before = lopsided(img), after = lopsided(L); if (!(before !== null && after !== null && before < 0.3 && after > before + 0.5)) { img = L; return process(img, { ...o, eye: img.eye, level: Math.hypot(P.r[0], P.r[1]) > 0.05 ? 1 : 2 }); } } }
     const big = shrink(img, 1300), L = glyphs(big), f = s.w / big.w, { mask, borderL, border } = paperMask(s, o.multi), { lab, list } = components(mask, s.w, s.h);
@@ -916,8 +916,8 @@ function process(img, o) {
     let foot = null; const r = o.deskew || o.dewarp || crop ? (crop && sheetOnly(im, fold)) || flat(im, { bend: o.dewarp, crop, eye, fold }) : null;
     let vert = false; if (r) { im = r.im; foot = im.foot; notes.push(...r.notes); vert = r.info.vert; }
     else if (crop) { const t = shrink(im, 900), M = paperMask(t, false), C = components(M.mask, t.w, t.h), b = C.list.sort((a, b) => b.area - a.area)[0], q = b && b.area > t.w * t.h * 0.15 && b.area < t.w * t.h * 0.985 && sheetQuad(keep(C.lab, b.id), b.area, t.w, t.h, glyphs(t), 1); if (q) { const z = im.w / t.w; im = tidy(trim(warpQuad(im, q.quad.map(p => [p[0] * z, p[1] * z])), 0.006)); notes.push('切り出し'); } }
-    if (o.crop && !o.quad && !o.multi) im = rims(im, fold); const oo = { ...o, side: fold }; let e = enhance(im, oo); if (o.crop && !o.quad && !o.multi && o.color !== 'raw') { const c = deskEnds(e, im, fold); if (c) { c.tint = im.tint; im = c; e = enhance(im, oo); } } if (o.bleed > 0 && o.color !== 'raw') notes.push('裏写り除去');
-    return { w: e.w, h: e.h, d: e.d, soft: e.soft, ink: e.ink, notes, vert, foot };
+    if (o.crop && !o.multi) im = rims(im, fold); const oo = { ...o, side: fold }; let e = enhance(im, oo); if (o.crop && !o.multi && o.color !== 'raw') { const c = deskEnds(e, im, fold); if (c) { c.tint = im.tint; im = c; e = enhance(im, oo); } } if (o.bleed > 0 && o.color !== 'raw') notes.push('裏写り除去');
+    return { w: e.w, h: e.h, d: e.d, soft: e.soft, ink: e.ink, notes, vert, foot, side: fold === 'r' ? 'l' : fold === 'l' ? 'r' : '' };
   });
 }
 
@@ -971,7 +971,7 @@ function aim(img, o) {
 }
 
 if (typeof module !== 'undefined') module.exports = { lower, aim, components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
-else importScripts('numbers.js?v=18'), self.onmessage = e => {
+else importScripts('numbers.js?v=19'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
   try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf), soft: e.data.ink }, components) }); if (e.data.aim) return self.postMessage({ id, pages: aim({ w, h, d: new Uint8ClampedArray(buf) }, e.data.aim) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) { p.nums = Numbers.find(p, components); if (p.foot && !opt.multi && !p.off) try { p.nums = lower(p.foot, p.nums, Numbers.find); } catch (e) { console.warn('foot', e); } delete p.foot; } self.postMessage({ id, pages: r }, [...new Set(r.flatMap(p => p.soft ? [p.d.buffer, p.soft.buffer] : [p.d.buffer]))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }
