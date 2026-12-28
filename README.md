@@ -18,7 +18,7 @@ Settings → Pages → Source を「Deploy from a branch」、Branch を「main�
 - パソコンに映すときの映像とページは、端末どうしで直接、暗号化して送ります。相手を見つけるための短い合図だけが 無料の中継（broker.emqx.io、broker.hivemq.com、ntfy.sh、ntfy.envs.net）を通り、その中身はコードから作った鍵で暗号化します。端末の住所（IPアドレス）を調べるために Google と Cloudflare の STUN サーバーも使います。
 - 文字認識などの部品は cdn.jsdelivr.net から、書体は Google Fonts から読み込みます。
 
-- 日本語の文字認識は、国立国会図書館のモデル（`reader/`）を端末の中で動かします。初回だけ約42MBを読み込み、以後は端末に保存したものを使います。動かせない端末と英語の文書では Tesseract.js を使います。
+- 日本語の文字認識は、国立国会図書館のモデル（`reader/`）を端末の中で動かします。初回だけ約48MBを読み込み、以後は端末に保存したものを使います。動かせない端末と英語の文書では Tesseract.js を使います。
 
 日本語の文字認識: 国立国会図書館「[NDLOCR-Lite](https://github.com/ndl-lab/ndlocr-lite)」の文字列認識モデルを変換して使用（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja)）。詳細は `reader/NOTICE.txt`。
 

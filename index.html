@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#14191e">
 <meta name="apple-mobile-web-app-title" content="スキャナー">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=16"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=16"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=16"><link rel="manifest" href="manifest.json?v=16">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=17"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=17"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=17"><link rel="manifest" href="manifest.json?v=17">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#14191e);--ink:light-dark(#101418,#eef1f3);--dim:light-dark(#56616b,#a3aeb8);--line:light-dark(#d5dade,#36404a);--soft:light-dark(#f1f3f4,#1f262d);--hi:#ffd84a;--stage:light-dark(#3a444e,#090c0f);--bad:light-dark(#b3261e,#ff9d94)}
@@ -67,7 +67,7 @@ body.cam #view{padding:0}
 html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body.cam),body.cam{background:#101418}
 @media(pointer:coarse){body{position:fixed;inset:0;width:100%;height:auto!important}claude-header,nav{position:relative;z-index:3;background:var(--bg)}#camtop{background:#101418}#cue{top:auto;bottom:max(14px,env(safe-area-inset-bottom,0px))}}
 </style></head><body data-tab="in">
-<claude-header><img src="icons/icon.svg?v=16" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
+<claude-header><img src="icons/icon.svg?v=17" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
 <main id="stage"><div id="camtop" hidden><button id="camstop">終える</button><span id="camn" role="status"></span><button id="camauto"></button><button id="camundo">取り消す</button></div><div id="alert" role="alert" hidden></div><div class="bar" id="tools"></div><div id="strip" aria-label="ページ一覧"></div><div id="view"><div id="busy" hidden><i></i></div><div id="empty">写真やPDFを取り込むと、補正したページがここに並びます。</div><img id="pic" alt="" hidden><video id="video" playsinline muted hidden></video><svg id="aim" aria-hidden="true"></svg><svg id="quad" hidden></svg><div id="tags"></div><div id="cue" hidden><span></span></div><button id="shutter" aria-label="撮影する" hidden></button><div id="flash"></div></div>
 </main>
 <section id="side"><nav role="tablist"><button id="tab-page" role="tab">ページ</button><button id="tab-in" role="tab">取り込む</button><button id="tab-fix" role="tab">補正</button><button id="tab-text" role="tab">文字</button><button id="tab-out" role="tab">書き出す</button></nav>
@@ -80,7 +80,7 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <div id="live" hidden><i></i></div>
 <label class="t"><input type="checkbox" id="s-open"><span>開いたらすぐスキャンを始める<small>アプリを開くと同時にカメラが動きます</small></span></label>
 <div id="link" hidden><h3>パソコンの画面に映す</h3>
-<p class="note">iPhoneのカメラの画面と、取り込んだページを、パソコンですぐ見られます。パソコンからPDFやWordに保存もできます。パソコンでこのアドレスを開き、出てきたQRコードに、このスキャナーのカメラを向けてください。最初の1回だけで登録できます。同じWi-Fiで使います。</p><p><a id="linkurl" href="mac.html?v=16" style="color:inherit;font-weight:700;overflow-wrap:anywhere">mac.html</a></p>
+<p class="note">iPhoneのカメラの画面と、取り込んだページを、パソコンですぐ見られます。パソコンからPDFやWordに保存もできます。パソコンでこのアドレスを開き、出てきたQRコードに、このスキャナーのカメラを向けてください。最初の1回だけで登録できます。同じWi-Fiで使います。</p><p><a id="linkurl" href="mac.html?v=17" style="color:inherit;font-weight:700;overflow-wrap:anywhere">mac.html</a></p>
 <div id="linkoff"><label class="f"><span>QRコードを読めないときは、パソコンに出たコードを入力</span><input type="text" id="linkcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label><p class="note bad" id="linkbad" role="status"></p><button id="linkgo">つなぐ</button></div>
 <div id="linkon" hidden><p id="linkst" role="status"></p><button id="linkend">パソコンに映すのをやめる</button></div></div>
 <h3>写真やファイルから</h3>
@@ -117,7 +117,7 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 
 <div class="pane" id="p-text" hidden>
 <h2>文字認識（OCR）</h2>
-<p style="font-size:12px;opacity:.75;margin:4px 0 10px">日本語の文字認識は国立国会図書館「<a href="https://github.com/ndl-lab/ndlocr-lite" target="_blank" rel="noopener">NDLOCR-Lite</a>」のモデルを変換して使っています（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。初回だけ約42MBを読み込みます。</p>
+<p style="font-size:12px;opacity:.75;margin:4px 0 10px">日本語の文字認識は国立国会図書館「<a href="https://github.com/ndl-lab/ndlocr-lite" target="_blank" rel="noopener">NDLOCR-Lite</a>」のモデルを変換して使っています（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。前後のつながりの確認には、青空文庫・ウィキペディアなどから集計した表を使っています。初回だけ約48MBを読み込みます。</p>
 <label class="f"><span>原稿の言語</span><select id="s-lang"><option value="auto">自動（縦書き・横書きを判定）</option><option value="jpn">日本語・横書き</option><option value="jpn_vert">日本語・縦書き</option><option value="eng">英語</option></select></label>
 <label class="t"><input type="checkbox" id="s-auto"><span>取り込んだら自動で認識<small>ファイル名の自動作成と、PDF内検索に使います</small></span></label>
 <div class="row" style="margin-top:12px"><button id="ocrall">全ページを認識</button><button id="ai" class="go" hidden>Claudeで高精度に読む</button></div>
@@ -143,5 +143,5 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <h3>すべて消す</h3><p class="note">取り込んだページはこのブラウザの中にだけ保存されます。</p><button id="clear">全ページを削除</button>
 </div></section>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="samples.js?v=16"></script><script src="ocr.js?v=16"></script><script src="export.js?v=16"></script><script src="check.js?v=16"></script><script src="link.js?v=16"></script><script src="app.js?v=16"></script>
+<script src="samples.js?v=17"></script><script src="ocr.js?v=17"></script><script src="export.js?v=17"></script><script src="check.js?v=17"></script><script src="link.js?v=17"></script><script src="app.js?v=17"></script>
 </body></html>

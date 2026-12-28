@@ -6,3 +6,9 @@
 実行部品 (ort.js, engine-*.json)
   ONNX Runtime Web 1.23.0  Copyright (c) Microsoft Corporation  MIT License
   https://github.com/microsoft/onnxruntime
+
+ことばの並びの統計 (words.json)
+  文字の並びがどのくらい現れるかを数えた表です。元の文章そのものは含みません。次の文章から集計しました。
+  青空文庫  https://www.aozora.gr.jp/
+  ウィキペディア日本語版・ウィキブックス日本語版  CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/deed.ja
+  Tatoeba  CC BY 2.0 FR  https://tatoeba.org/

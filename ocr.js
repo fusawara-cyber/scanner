@@ -37,12 +37,25 @@ const OCR = (() => {
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
   const greyOf = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height); for (let i = 0; i < g.length; i++) g[i] = d[i * 4]; return g; };
   function ask(canvas, vert, note, boxes, soft) {
-    if (!rw) { rw = new Worker('reader.js?v=16', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    if (!rw) { rw = new Worker('reader.js?v=17', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
     const ink = soft && soft.width === canvas.width && soft.height === canvas.height ? greyOf(soft).buffer : null, id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert, boxes, ink }, ink ? [d.data.buffer, ink] : [d.data.buffer]); });
   }
+  // Lines that merely wrap belong to one paragraph, also from the foot of one tier to the head of the next. A new one starts indented, after a line that stops short, or in another size.
+  function paragraphs(L) {
+    const V = L.filter(l => l.b[3] - l.b[1] > l.b[2] - l.b[0]).length > L.length / 2, B = L.map(l => { const [x0, y0, x1, y1] = l.b, v = V && !(x1 - x0 > (y1 - y0) * 1.2); return v ? { v, a: y0, e: y1, q: -x1, t: x1 - x0 } : { v, a: x0, e: x1, q: y0, t: y1 - y0 }; }), runs = []; let n = 0;
+    B.forEach((l, i) => { const p = B[i - 1], R = runs[runs.length - 1]; if (p && p.v === l.v && l.q > p.q && l.q - p.q < Math.max(p.t, l.t) * 4 && Math.min(p.e, l.e) - Math.max(p.a, l.a) > 0 && Math.max(p.t, l.t) < Math.min(p.t, l.t) * 1.45) R.push(i); else runs.push([i]); });
+    const on = []; for (const R of runs) { const T = R.map(i => B[i].t).sort((a, b) => a - b)[R.length >> 1], S = R.map(i => B[i].a).sort((a, b) => a - b), a = S[Math.min(S.length - 1, S.length * 0.15 | 0)], end = k => Math.max(...R.slice(Math.max(0, k - 4), k + 5).map(i => B[i].e)); for (const [k, i] of R.entries()) { const e = end(k); on[i] = { T, n: R.length, head: B[i].a < a + T * 0.65, full: B[i].e > e - T * 1.7, long: B[i].e - B[i].a > T * 7 }; } }
+    L.forEach((l, i) => { const p = on[i - 1], o = on[i], j = i && B[i].v === B[i - 1].v && p.full && o.head && Math.max(p.T, o.T) < Math.min(p.T, o.T) * 1.25 && (p.n > 2 ? p.long : p.n > 1 && p.long && o.long) && (o.n > 1 || (o.long && p.n > 2)) && !(/[。！？]$/.test(L[i - 1].t) && (B[i - 1].e < B[i].e - o.T || /^[0-9０-９]{1,2}(?![0-9０-９年月日つ人個%％])/.test(l.t))) && !/^(?:[①-⑳・●○◆■□※【〔]|[0-9０-９]{1,2}[.．、)）]|[（(][0-9０-９一二三四五六七八九十]{1,2}[)）])/.test(l.t); if (!j) n++; l.p = n; }); return L;
+  }
+  const joined = L => { const P = []; L.forEach((l, i) => { if (i && l.p !== undefined && l.p === L[i - 1].p) { const t = P[P.length - 1]; P[P.length - 1] = t + (/[A-Za-z,;]$/.test(t) && /^[A-Za-z]/.test(l.t) ? ' ' : '') + l.t; } else P.push(l.t); }); return P.join('\n'); };
+  // An edited text goes back onto the lines of the page, so that the words of a PDF stay where they are printed.
+  function spread(L, text) {
+    const P = text.split('\n'), G = []; L.forEach((l, i) => { if (i && l.p !== undefined && l.p === L[i - 1].p) G[G.length - 1].push(l); else G.push([l]); }); if (G.length !== P.length) return null;
+    return G.flatMap((g, i) => { if (joined(g) === P[i]) return g; const C = [...P[i]], all = g.reduce((n, l) => n + l.t.length, 0) || 1; let at = 0, sum = 0; return g.map((l, k) => { sum += l.t.length; const e = k === g.length - 1 ? C.length : Math.round(C.length * sum / all), t = C.slice(at, e).join(''); at = e; return { ...l, t }; }); }).filter(l => l.t);
+  }
   async function japanese(canvas, vert, note, soft) {
-    const L = []; for (const l of await ask(canvas, vert, note, null, soft)) { const t = l.t.trim(); if (!t || l.c < 35 || (t.length < 3 && l.c < 75) || !/[\p{L}\p{N}]/u.test(t) || /^(.)(?:\s*\1){4,}$/u.test(t)) continue; const p = L[L.length - 1]; if (l.cont && p) { p.c = (p.c * p.t.length + l.c * t.length) / (p.t.length + t.length); p.t += t; p.b = [Math.min(p.b[0], l.b[0]), Math.min(p.b[1], l.b[1]), Math.max(p.b[2], l.b[2]), Math.max(p.b[3], l.b[3])]; } else L.push({ t, b: l.b, c: l.c }); }
-    const k = L.reduce((n, l) => n + l.t.length, 0); return { lines: L, words: L.map(l => ({ t: l.t, b: l.b })), text: L.map(l => l.t).join('\n'), conf: k ? L.reduce((n, l) => n + l.c * l.t.length, 0) / k : 0, w: canvas.width, h: canvas.height, by: 'ndl' };
+    const L = []; for (const l of await ask(canvas, vert, note, null, soft)) { const t = tidy(l.t); if (!t || l.c < 35 || (t.length < 3 && l.c < 75) || !/[\p{L}\p{N}]/u.test(t) || /^(.)(?:\s*\1){4,}$/u.test(t)) continue; const p = L[L.length - 1]; if (l.cont && p) { p.c = (p.c * p.t.length + l.c * t.length) / (p.t.length + t.length); p.t += t; p.b = [Math.min(p.b[0], l.b[0]), Math.min(p.b[1], l.b[1]), Math.max(p.b[2], l.b[2]), Math.max(p.b[3], l.b[3])]; } else L.push({ t, b: l.b, c: l.c }); }
+    paragraphs(L); const k = L.reduce((n, l) => n + l.t.length, 0); return { lines: L, words: L.map(l => ({ t: l.t, b: l.b })), text: joined(L), conf: k ? L.reduce((n, l) => n + l.c * l.t.length, 0) / k : 0, w: canvas.width, h: canvas.height, by: 'ndl' };
   }
   const read = (canvas, code, note, columns, quick, soft) => serial(async () => {
     if (code !== 'eng' && broken < 2 && !fell()) { mark(1); try { const o = await japanese(canvas, code === 'jpn_vert', note, soft); broken = 0; return o; } catch (e) { broken++; console.warn('reader', e); } finally { mark(0); } }
@@ -135,5 +148,5 @@ const OCR = (() => {
     } else if (!title) title = (o?.text || '').split('\n').find(l => l.trim().length > 1) || '';
     return { date: o?.date || dateOf(o?.text || ''), type: o?.type || type, title: title.replace(/\s*[_”“"'|]+\s*/g, ' ').replace(/[\\/:*?"<>|\n]/g, '').trim().slice(0, 30), folder };
   }
-  return { read, rest, pageNo, upright, facing, table, describe, script };
+  return { read, spread, rest, pageNo, upright, facing, table, describe, script };
 })();
