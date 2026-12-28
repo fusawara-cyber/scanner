@@ -495,6 +495,8 @@ function flat(img, o) {
   im.tint = Object.fromEntries('lrtb'.split('').map(e => [e, !!(O[e]?.tint || E[e]?.tint)]));
   if (o.crop) sweep(im, { l: E.l && !E.l.open, r: E.r && !E.r.open, t: E.t && !E.t.open, b: E.b && !E.b.open });
   { const e = L.size * 0.85; im.print = [(qt(xs, 0.003) - e - box.x0) * k, (qt(ys, 0.003) - e - box.y0) * k, (qt(xs, 0.997) + e - box.x0) * k, (qt(ys, 0.997) + e - box.y0) * k]; }
+  // The foot of the page once more from the photo itself, as far as asked below the cut.
+  im.foot = more => { const z = clamp(2200 / Hh, 1, 1.6), y = box.y0 + bh * 0.86, H = bh * (0.14 + more), M = mesh(at, box.x0, y, bw, H, k), b = remap(img, Math.round(W * z), Math.round(H * k * z), (a, c, q) => M(a / z, c / z, q)); b.page = Math.round(Hh * z); return b; };
   if (Math.abs(tilt) > 0.005) notes.unshift('傾き ' + (Math.abs(tilt) * 180 / Math.PI).toFixed(1) + '°'); if (maps.length && bent > 0.02) notes.push('湾曲補正'); else if (maps.length && Math.abs(tilt) <= 0.005) notes.push('ゆがみ補正');
   return { im, notes, info: { vert, first, now, E, O, core, passes: maps.length } };
 }
@@ -911,12 +913,25 @@ function process(img, o) {
   return parts.map(({ im, notes, crop, eye, fold }) => { if (o.level === 1) notes.push('台形補正');
     if (o.finger) { const r = eraseFingers(im); im = r.img; if (r.n) notes.push('指を消去'); }
     if (fold && o.color !== 'raw') im = lift(im, fold);
-    const r = o.deskew || o.dewarp || crop ? (crop && sheetOnly(im, fold)) || flat(im, { bend: o.dewarp, crop, eye, fold }) : null;
-    let vert = false; if (r) { im = r.im; notes.push(...r.notes); vert = r.info.vert; }
+    let foot = null; const r = o.deskew || o.dewarp || crop ? (crop && sheetOnly(im, fold)) || flat(im, { bend: o.dewarp, crop, eye, fold }) : null;
+    let vert = false; if (r) { im = r.im; foot = im.foot; notes.push(...r.notes); vert = r.info.vert; }
     else if (crop) { const t = shrink(im, 900), M = paperMask(t, false), C = components(M.mask, t.w, t.h), b = C.list.sort((a, b) => b.area - a.area)[0], q = b && b.area > t.w * t.h * 0.15 && b.area < t.w * t.h * 0.985 && sheetQuad(keep(C.lab, b.id), b.area, t.w, t.h, glyphs(t), 1); if (q) { const z = im.w / t.w; im = tidy(trim(warpQuad(im, q.quad.map(p => [p[0] * z, p[1] * z])), 0.006)); notes.push('切り出し'); } }
     if (o.crop && !o.quad && !o.multi) im = rims(im, fold); const oo = { ...o, side: fold }; let e = enhance(im, oo); if (o.crop && !o.quad && !o.multi && o.color !== 'raw') { const c = deskEnds(e, im, fold); if (c) { c.tint = im.tint; im = c; e = enhance(im, oo); } } if (o.bleed > 0 && o.color !== 'raw') notes.push('裏写り除去');
-    return { w: e.w, h: e.h, d: e.d, soft: e.soft, ink: e.ink, notes, vert };
+    return { w: e.w, h: e.h, d: e.d, soft: e.soft, ink: e.ink, notes, vert, foot };
   });
+}
+
+// No sure page number on the finished page: it may have been cut away, or be too faint. Read the foot of the page again from the photo, each time a little lower.
+function lower(foot, nums, find) {
+  const best = L => Math.max(0, ...L.map(e => e.q)); if (best(nums) >= 1) return nums; const got = new Map(nums.map(e => [e.n, e]));
+  for (const more of [0.03, 0.08, 0.14]) {
+    const b = foot(more), { w, h } = b, g = grayOf(b), B = Math.max(12, Math.round(w / 45)), X = Math.ceil(w / B), Y = Math.ceil(h / B), T = new Float32Array(X * Y); for (let v = 0; v < Y; v++) for (let u = 0; u < X; u++) { const L = []; for (let y = v * B; y < Math.min(h, v * B + B); y += 2) for (let x = u * B; x < Math.min(w, u * B + B); x += 2) L.push(b.d[(y * w + x) * 4 + 3] === 254 ? 0 : g[y * w + x]); L.sort((a, b) => a - b); T[v * X + u] = L[L.length * 0.8 | 0]; }
+    // Evenly lit paper; what is no paper, the desk below, stays empty.
+    const paper = median(Array.from(T.slice(0, X * Math.max(1, Y >> 2)))), top = b.page - Math.round(b.page * 0.14), H = top + h, o = { w, h: H, d: new Uint8ClampedArray(w * H * 4).fill(255) };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = clamp(x / B - 0.5, 0, X - 1.001), v = clamp(y / B - 0.5, 0, Y - 1.001), i = u | 0, j = v | 0, e = u - i, f = v - j, I = Math.min(X - 1, i + 1), J = Math.min(Y - 1, j + 1), t = (T[j * X + i] * (1 - e) + T[j * X + I] * e) * (1 - f) + (T[J * X + i] * (1 - e) + T[J * X + I] * e) * f, p = ((y + top) * w + x) * 4; if (t < paper * 0.55) continue; o.d[p] = o.d[p + 1] = o.d[p + 2] = Math.min(255, g[y * w + x] * 250 / t); }
+    const L = find(o, components).filter(e => e.at[1] * H > top); for (const e of L) { const a = got.get(e.n), q = Math.min(e.n < 10 ? 0.7 : 1.35, e.q >= 1 ? e.q : e.q * (a ? 1 : 0.65)); if (!a || q > a.q) got.set(e.n, { ...e, q }); } // a lone digit out there is easily something else if (best([...got.values()]) >= 1) break;
+  }
+  return [...got.values()].sort((a, b) => b.q - a.q).slice(0, 5);
 }
 
 /* ---------- what the camera is looking at ---------- */
@@ -955,10 +970,10 @@ function aim(img, o) {
   let R = g ? [page(-1), page(1)] : []; if (R.length < 2 || !R[0] || !R[1]) { g = null; R = [page(0)]; } return { pages: R.filter(Boolean).map(r => r.P), n: L.length, spread: !!g, vert: !!o.vert };
 }
 
-if (typeof module !== 'undefined') module.exports = { aim, components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
-else importScripts('numbers.js?v=17'), self.onmessage = e => {
+if (typeof module !== 'undefined') module.exports = { lower, aim, components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
+else importScripts('numbers.js?v=18'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
-  try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf), soft: e.data.ink }, components) }); if (e.data.aim) return self.postMessage({ id, pages: aim({ w, h, d: new Uint8ClampedArray(buf) }, e.data.aim) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) p.nums = Numbers.find(p, components); self.postMessage({ id, pages: r }, [...new Set(r.flatMap(p => p.soft ? [p.d.buffer, p.soft.buffer] : [p.d.buffer]))]); }
+  try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf), soft: e.data.ink }, components) }); if (e.data.aim) return self.postMessage({ id, pages: aim({ w, h, d: new Uint8ClampedArray(buf) }, e.data.aim) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) { p.nums = Numbers.find(p, components); if (p.foot && !opt.multi && !p.off) try { p.nums = lower(p.foot, p.nums, Numbers.find); } catch (e) { console.warn('foot', e); } delete p.foot; } self.postMessage({ id, pages: r }, [...new Set(r.flatMap(p => p.soft ? [p.d.buffer, p.soft.buffer] : [p.d.buffer]))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }
 };
 }

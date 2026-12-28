@@ -5,6 +5,20 @@ const Export = (() => {
 
   const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
   // pages: [{jpg: Uint8Array, w, h, ocr, size}] with size the long side in points.
+  // Text standing upright gets lost, falls apart into single characters or comes out in the wrong order in many PDF readers. On such a page the hidden text lies flat instead, one row after another in reading order.
+  function rows(L, w, h) {
+    if (L.filter(l => l.t.length > 1 && l.b[3] - l.b[1] > (l.b[2] - l.b[0]) * 2).length * 2 <= L.length) return L; const n = L.length, step = h * 0.9 / Math.max(n, 12);
+    return L.map((l, i) => { const s = Math.min(step * 0.6, h * 0.016, w * 0.88 / l.t.length), y = h * 0.05 + i * step; return { ...l, b: [w * 0.06, y, w * 0.06 + s * l.t.length, y + s] }; });
+  }
+  // Reading apps pause wherever the text in a PDF changes line. So a sentence that wraps is kept in one piece, on the line that holds most of it, and lines change only after a sentence or a paragraph.
+  function whole(L) {
+    const out = [], G = []; L.forEach((l, i) => { if (i && l.p !== undefined && l.p === L[i - 1].p) G[G.length - 1].push(l); else G.push([l]); });
+    for (const g of G) {
+      if (g.length < 2) { out.push(...g); continue; } const T = g.map(() => ''), S = [[]]; g.forEach((l, k) => { const C = [...l.t]; if (k && /[A-Za-z,;]$/.test(g[k - 1].t) && /^[A-Za-z]/.test(l.t)) C.unshift(' '); C.forEach((c, i) => { S[S.length - 1].push([c, k]); const n = C[i + 1] ?? g[k + 1]?.t[0] ?? ''; if (/[。！？!?」』）)]/.test(c) && /[。！？!?][」』）)]*$/.test(S[S.length - 1].slice(-4).map(q => q[0]).join('')) && !/[。！？!?」』）)]/.test(n)) S.push([]); }); });
+      for (const q of S) { if (!q.length) continue; const n = {}; let best = q[0][1]; for (const [, k] of q) { n[k] = (n[k] || 0) + 1; if (n[k] > (n[best] || 0)) best = k; } T[best] += q.map(e => e[0]).join(''); }
+      g.forEach((l, k) => { if (T[k].trim()) out.push({ ...l, t: T[k].trim() }); });
+    } return out;
+  }
   function pdf(pages, title) {
     const out = [], at = []; let pos = 0; const put = b => { if (typeof b === 'string') b = enc.encode(b); out.push(b); pos += b.length; };
     const obj = (n, head, data) => { at[n] = pos; put(`${n} 0 obj\n`); if (data) { if (typeof data === 'string') data = enc.encode(data); put(`<<${head}/Length ${data.length}>>\nstream\n`); put(data); put('\nendstream'); } else put(head); put('\nendobj\n'); };
@@ -23,7 +37,7 @@ const Export = (() => {
       const n = kid(i), k = (p.size || 842) / Math.max(p.w, p.h), W = p.w * k, H = p.h * k, f = v => v.toFixed(2); let c = `q ${f(W)} 0 0 ${f(H)} 0 0 cm /I Do Q\nBT 3 Tr\n`;
       const o = p.ocr; let L = o?.lines; if (!L?.length && o?.text) { const t = o.text.split('\n').filter(s => s.trim()), h = p.h * 0.9 / Math.max(t.length, 30); L = t.map((s, j) => ({ t: s, b: [p.w * 0.06, p.h * 0.05 + j * h, p.w * 0.94, p.h * 0.05 + (j + 0.8) * h] })); }
       const q = o?.w ? p.w / o.w : 1;
-      for (const l of L || []) { const [a, b, d, e] = l.b.map(v => v * q * k), len = l.t.length, up = e - b > (d - a) * 2 && len > 1; if (up) { const s = Math.max(1, d - a); c += `/F ${f(s)} Tf ${f((e - b) / (len * s) * 100)} Tz 0 -1 1 0 ${f(a + s * 0.12)} ${f(H - b)} Tm <${u16(l.t)}> Tj\n`; } else { const s = Math.max(1, e - b); c += `/F ${f(s)} Tf ${f((d - a) / (len * s) * 100)} Tz 1 0 0 1 ${f(a)} ${f(H - e + s * 0.12)} Tm <${u16(l.t)}> Tj\n`; } }
+      for (const l of rows(whole(L || []), p.w / q, p.h / q)) { const [a, b, d, e] = l.b.map(v => v * q * k), len = l.t.length, up = e - b > (d - a) * 2 && len > 1; if (up) { const s = Math.max(1, Math.min(d - a, (e - b) / len * 1.6)); c += `/F ${f(s)} Tf ${f((e - b) / (len * s) * 100)} Tz 0 -1 1 0 ${f(a + s * 0.12)} ${f(H - b)} Tm <${u16(l.t)}> Tj\n`; } else { const s = Math.max(1, Math.min(e - b, (d - a) / len * (/[^\x00-\xff]/.test(l.t) ? 1.6 : 4))); c += `/F ${f(s)} Tf ${f((d - a) / (len * s) * 100)} Tz 1 0 0 1 ${f(a)} ${f(H - e + s * 0.12)} Tm <${u16(l.t)}> Tj\n`; } }
       obj(n, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${f(W)} ${f(H)}]/Contents ${n + 1} 0 R/Resources<</Font<</F 3 0 R>>/XObject<</I ${n + 2} 0 R>>>>>>`); obj(n + 1, '', c + 'ET');
       obj(n + 2, `/Type/XObject/Subtype/Image/Width ${p.w}/Height ${p.h}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode`, p.jpg);
     });
@@ -47,5 +61,5 @@ const Export = (() => {
     sheets.forEach((rows, i) => { f[`xl/worksheets/s${i + 1}.xml`] = `${X}<worksheet xmlns="${T}spreadsheetml/2006/main"><cols><col min="1" max="12" width="18" customWidth="1"/></cols><sheetData>${rows.map((r, y) => `<row r="${y + 1}">${r.map((v, c) => cell(String(v ?? ''), y + 1, c)).join('')}</row>`).join('')}</sheetData></worksheet>`; });
     return zip(f);
   }
-  return { pdf, docx, xlsx };
+  return { whole, pdf, docx, xlsx };
 })();
