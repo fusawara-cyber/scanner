@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme:dark)" content="#14191e">
 <meta name="apple-mobile-web-app-title" content="スキャナー">
-<link rel="apple-touch-icon" href="icons/icon-180.png?v=12"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=12"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=12"><link rel="manifest" href="manifest.json?v=12">
+<link rel="apple-touch-icon" href="icons/icon-180.png?v=13"><link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=13"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=13"><link rel="manifest" href="manifest.json?v=13">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#14191e);--ink:light-dark(#101418,#eef1f3);--dim:light-dark(#56616b,#a3aeb8);--line:light-dark(#d5dade,#36404a);--soft:light-dark(#f1f3f4,#1f262d);--hi:#ffd84a;--stage:light-dark(#3a444e,#090c0f);--bad:light-dark(#b3261e,#ff9d94)}
@@ -67,7 +67,7 @@ body.cam #view{padding:0}
 html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body.cam),body.cam{background:#101418}
 @media(pointer:coarse){body{position:fixed;inset:0;width:100%;height:auto!important}claude-header,nav{position:relative;z-index:3;background:var(--bg)}#camtop{background:#101418}#cue{top:auto;bottom:max(14px,env(safe-area-inset-bottom,0px))}}
 </style></head><body data-tab="in">
-<claude-header><img src="icons/icon.svg?v=12" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
+<claude-header><img src="icons/icon.svg?v=13" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
 <main id="stage"><div id="camtop" hidden><button id="camstop">終える</button><span id="camn" role="status"></span><button id="camauto"></button><button id="camundo">取り消す</button></div><div id="alert" role="alert" hidden></div><div class="bar" id="tools"></div><div id="strip" aria-label="ページ一覧"></div><div id="view"><div id="busy" hidden><i></i></div><div id="empty">写真やPDFを取り込むと、補正したページがここに並びます。</div><img id="pic" alt="" hidden><video id="video" playsinline muted hidden></video><svg id="aim" aria-hidden="true"></svg><svg id="quad" hidden></svg><div id="tags"></div><div id="cue" hidden><span></span></div><button id="shutter" aria-label="撮影する" hidden></button><div id="flash"></div></div>
 </main>
 <section id="side"><nav role="tablist"><button id="tab-page" role="tab">ページ</button><button id="tab-in" role="tab">取り込む</button><button id="tab-fix" role="tab">補正</button><button id="tab-text" role="tab">文字</button><button id="tab-out" role="tab">書き出す</button></nav>
@@ -79,6 +79,10 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <p class="note" id="camnote" style="margin-top:8px" role="status">下で選んだ合図で、次のページを読み取ります。</p>
 <div id="live" hidden><i></i></div>
 <label class="t"><input type="checkbox" id="s-open"><span>開いたらすぐスキャンを始める<small>アプリを開くと同時にカメラが動きます</small></span></label>
+<div id="link" hidden><h3>パソコンの画面に映す</h3>
+<p class="note">iPhoneのカメラの画面を、パソコンで見られます。パソコンでこのアドレスを開き、出てきたQRコードをiPhoneの「カメラ」で読んでください。同じWi-Fiで使います。</p><p><a id="linkurl" href="mac.html" style="color:inherit;font-weight:700;overflow-wrap:anywhere">mac.html</a></p>
+<div id="linkoff"><label class="f"><span>QRコードを使わないときは、パソコンに出たコードを入力</span><input type="text" id="linkcode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="20"></label><p class="note bad" id="linkbad" role="status"></p><button id="linkgo">つなぐ</button></div>
+<div id="linkon" hidden><p id="linkst" role="status"></p><button id="linkend">パソコンに映すのをやめる</button></div></div>
 <h3>写真やファイルから</h3>
 <div id="drop"><p>写真・PDF・動画をここにドロップ</p><div class="row"><label class="btn go">ファイルを選ぶ<input type="file" id="file" multiple accept="image/*,application/pdf,video/*"></label><label class="btn">カメラアプリで撮る<input type="file" id="snap" accept="image/*" capture="environment"></label></div></div>
 <h3>読み取りの合図（いくつでも選べます）</h3>
@@ -139,5 +143,5 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <h3>すべて消す</h3><p class="note">取り込んだページはこのブラウザの中にだけ保存されます。</p><button id="clear">全ページを削除</button>
 </div></section>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="samples.js?v=12"></script><script src="ocr.js?v=12"></script><script src="export.js?v=12"></script><script src="check.js?v=12"></script><script src="app.js?v=12"></script>
+<script src="samples.js?v=13"></script><script src="ocr.js?v=13"></script><script src="export.js?v=13"></script><script src="check.js?v=13"></script><script src="link.js?v=13"></script><script src="app.js?v=13"></script>
 </body></html>
