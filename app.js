@@ -73,7 +73,7 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js?v=13'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=14'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 // Video frames are small: enlarged first, thin strokes and page numbers survive the straightening.
 const FINE = 2600;
@@ -215,7 +215,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=13'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=14'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -300,7 +300,7 @@ function trigger(by) {
 let ew = null, seen = null, drawn = [], aiming = 0;
 function follow() {
   clearTimeout(aiming); if (!stream || !S.aim) { seen = null; drawn = []; $('aim').replaceChildren(); $('aim').classList.remove('on'); return; } const v = $('video'), t = performance.now();
-  if (!ew) { ew = new Worker('imaging.js?v=13'); ew.onerror = () => { ew = null; }; }
+  if (!ew) { ew = new Worker('imaging.js?v=14'); ew.onerror = () => { ew = null; }; }
   if (!v.videoWidth || document.hidden || shooting) { aiming = setTimeout(follow, 200); return; }
   const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = follow.c ??= canvasOf(1, 1), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, W, H); const d = g.getImageData(0, 0, W, H);
   ew.onmessage = e => { const r = e.data.pages; if (r) { seen = { t: performance.now(), r }; paint(); } aiming = setTimeout(follow, Math.max(120, (performance.now() - t) * (depth ? 2 : .5))); };
@@ -323,16 +323,16 @@ const hint = t => { $('camnote').textContent = t; $('cue').firstChild.textConten
 const ask = () => { const a = []; if (S.voice) a.push(`「${S.vgo.split(/[、,，\s]+/).filter(Boolean)[0] || '…'}」と言う`); if (S.pedal) a.push('ペダルを踏む'); if (S.clap) a.push('手をたたく'); if (S.tap) a.push('画面を押す'); return a.length ? a.join('か、') + 'と読み取ります' : '丸いボタンを押すと読み取ります'; };
 $('view').addEventListener('click', () => { if (stream && S.tap) trigger('tap'); });
 // A second screen (mac.html) can watch what the camera sees. Paired once by code, it joins whenever the camera runs.
-let beam = null, seers = 0, shots = 0, code = ''; try { code = Beam.tidy(localStorage.scanLink); } catch {}
+let beam = null, seers = 0, stage = '', shots = 0, code = ''; try { code = Beam.tidy(localStorage.scanLink); } catch {}
 function cast() {
-  beam?.close(); beam = null; if (code && stream && Beam.can) beam = Beam.sender(code, stream, n => { if (n !== seers && stream) hint(n > seers ? 'パソコンの画面に映しています' : 'パソコンとの通信が切れました'); seers = n; castS(); }); castS();
+  beam?.close(); beam = null; if (code && stream && Beam.can) beam = Beam.sender(code, stream, (n, w) => { stage = n ? '' : w || stage; if (n !== seers && stream) hint(n > seers ? 'パソコンの画面に映しています' : 'パソコンとの通信が切れました'); seers = n; castS(); }); castS();
 }
-function castS() { $('link').hidden = !Beam.can; $('linkon').hidden = !code; $('linkoff').hidden = !!code; $('linkst').textContent = !code ? '' : seers ? 'パソコンの画面に映しています。' : stream ? 'パソコンを待っています。パソコンで上のアドレスを開いてください。' : '登録済みです。カメラを開始すると、パソコンに映ります。'; }
+function castS() { $('link').hidden = !Beam.can; $('linkon').hidden = !code; $('linkoff').hidden = !!code; $('linkst').textContent = !code ? '' : seers ? 'パソコンの画面に映しています。' : stream ? (stage === 'fail' ? 'パソコンは見つかりましたが、直接つながりません。同じWi-Fiにつながっているか確かめてください。' : 'パソコンを待っています。パソコンで上のアドレスを開いてください。') : '登録済みです。カメラを開始すると、パソコンに映ります。'; }
 function pair(t) { const c = Beam.tidy(t); if (!c) return false; code = c; try { localStorage.scanLink = c; } catch {} cast(); return true; }
 // The code arrives behind the # of the address, which browsers never send to a server; take it out of sight at once.
 const paired = () => { const m = /^#pair=(.+)/.exec(location.hash); if (!m) return false; history.replaceState(null, '', location.pathname + location.search); return Beam.can && pair(m[1]); };
 addEventListener('hashchange', () => { if (paired() && !stream) startCam(); });
-$('linkurl').textContent = $('linkurl').href.replace(/^https?:\/\//, '');
+$('linkurl').textContent = $('linkurl').href.replace(/^https?:\/\/|\?.*/g, '');
 $('linkgo').onclick = () => { if (pair($('linkcode').value)) { $('linkcode').value = ''; if (!stream) startCam(); } else $('linkbad').textContent = 'コードが違います。パソコンに出ている12文字を入れてください。'; }; $('linkcode').oninput = () => { $('linkbad').textContent = ''; };
 $('linkend').onclick = () => { code = ''; try { delete localStorage.scanLink; } catch {} cast(); };
 let starting = false, again = false, opened = false; const startCam = async quiet => {
@@ -350,8 +350,8 @@ let starting = false, again = false, opened = false; const startCam = async quie
     else m = ask();
     $('aim').classList.toggle('old', s === 'moving' || !seen || t - seen.t > 2500);
     if (t > held) { $('camnote').textContent = m; $('cue').firstChild.textContent = m; }
-    $('camn').textContent = new Set(pages.filter(p => !p.sample).map(p => p.src)).size + '枚' + (depth ? `・処理中${depth}` : '');
-    beam?.show({ a: S.aim ? drawn.map(({ q, n, mute }) => [n, mute ? 1 : 0, q.map(p => p.map(c => +c.toFixed(3)))]) : [], o: $('aim').classList.contains('old') ? 1 : 0, c: $('cue').firstChild.textContent, n: $('camn').textContent, s: shots });
+    $('camn').textContent = new Set(pages.filter(p => !p.sample).map(p => p.src)).size + '枚' + (depth ? `・処理中${depth}` : ''); const told = $('camn').textContent; if (beam) $('camn').append(el('br'), el('small', {}, seers ? 'パソコンに表示中' : stage === 'link' ? 'パソコンとつないでいます' : stage === 'fail' ? 'パソコンにつながりません' : 'パソコンを待っています'));
+    beam?.show({ a: S.aim ? drawn.map(({ q, n, mute }) => [n, mute ? 1 : 0, q.map(p => p.map(c => +c.toFixed(3)))]) : [], o: $('aim').classList.contains('old') ? 1 : 0, c: $('cue').firstChild.textContent, n: told, s: shots });
   }, S.light ? 180 : 120); return true;
 };
 document.addEventListener('pointerdown', () => { if (ac?.state === 'suspended') ac.resume().catch(() => {}); });

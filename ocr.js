@@ -37,7 +37,7 @@ const OCR = (() => {
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
   const greyOf = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height); for (let i = 0; i < g.length; i++) g[i] = d[i * 4]; return g; };
   function ask(canvas, vert, note, boxes, soft) {
-    if (!rw) { rw = new Worker('reader.js?v=13', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    if (!rw) { rw = new Worker('reader.js?v=14', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
     const ink = soft && soft.width === canvas.width && soft.height === canvas.height ? greyOf(soft).buffer : null, id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert, boxes, ink }, ink ? [d.data.buffer, ink] : [d.data.buffer]); });
   }
   async function japanese(canvas, vert, note, soft) {
