@@ -1,6 +1,6 @@
 // Reads Japanese print line by line with the National Diet Library's recogniser, entirely on this device.
-import * as ort from './reader/ort.js?v=11';
-import './lines.js?v=11';
+import * as ort from './reader/ort.js?v=12';
+import './lines.js?v=12';
 const V = 'reader-1', W = 384, H = 24; let ready = null, tell = () => {};
 // 35MB in all: kept on the device after the first time.
 async function part(name, count) {
