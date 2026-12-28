@@ -5,7 +5,7 @@
 - 自動・フットペダル・声・手拍子・タップ・一定時間ごとの撮影
 - 見開き分割、湾曲補正、指の消去、傾き・向きの補正、裏写り除去
 - ページ番号の抜けと重複の確認
-- iPhoneのカメラの画面をパソコンに映す（`mac.html`）
+- iPhoneのカメラの画面と取り込んだページをパソコンに映し、パソコンで保存する（`mac.html`）
 - 検索できるPDF、Word、Excel、テキスト、JPEGでの保存
 
 ## 公開のしかた（GitHub Pages）
@@ -15,7 +15,7 @@ Settings → Pages → Source を「Deploy from a branch」、Branch を「main�
 ## 注意
 
 - 声の合図を使うと、音声がブラウザの提供元へ送られることがあります。
-- パソコンに映すときの映像は、端末どうしで直接、暗号化して送ります。相手を見つけるための短い合図だけが 無料の中継（broker.emqx.io、broker.hivemq.com、ntfy.sh、ntfy.envs.net）を通り、その中身はコードから作った鍵で暗号化します。端末の住所（IPアドレス）を調べるために Google と Cloudflare の STUN サーバーも使います。
+- パソコンに映すときの映像とページは、端末どうしで直接、暗号化して送ります。相手を見つけるための短い合図だけが 無料の中継（broker.emqx.io、broker.hivemq.com、ntfy.sh、ntfy.envs.net）を通り、その中身はコードから作った鍵で暗号化します。端末の住所（IPアドレス）を調べるために Google と Cloudflare の STUN サーバーも使います。
 - 文字認識などの部品は cdn.jsdelivr.net から、書体は Google Fonts から読み込みます。
 
 - 日本語の文字認識は、国立国会図書館のモデル（`reader/`）を端末の中で動かします。初回だけ約42MBを読み込み、以後は端末に保存したものを使います。動かせない端末と英語の文書では Tesseract.js を使います。

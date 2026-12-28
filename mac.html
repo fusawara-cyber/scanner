@@ -2,53 +2,34 @@
 <html lang="ja"><head><meta charset="utf-8">
 <title>iPhoneの画面 - スキャナーアプリ</title>
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
-<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=14"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=14">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png?v=15"><link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=15">
 <style>
 :root{color-scheme:dark}*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 html,body{height:100%;margin:0;background:#101418;color:#eef1f3;font:500 16px/1.7 "Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
-body{display:grid;grid-template-rows:auto minmax(0,1fr)}
+body{display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto}header{grid-column:1/-1}
 header{display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid #36404a}h1{font-size:16px;margin:0;white-space:nowrap}#state{flex:1;color:#a3aeb8;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#state.live{color:#7ee09a}#n{font-weight:700;white-space:nowrap}
 button{font:inherit;font-size:14px;color:inherit;background:none;border:1px solid #56616b;border-radius:6px;min-height:36px;padding:4px 12px;cursor:pointer;white-space:nowrap}button:hover{border-color:#fff}:focus-visible{outline:3px solid #2b8cff;outline-offset:2px}
 main{position:relative;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;overflow:hidden}
-video,#aim{grid-area:1/1;width:100%;height:100%}video{object-fit:contain}#aim{pointer-events:none;opacity:0;transition:opacity .2s}#aim.on{opacity:1}#aim.on.old{opacity:.3}
+#film{pointer-events:none;position:absolute;left:50%;top:50%;width:100%;height:100%;transform:translate(-50%,-50%)}video,#aim{position:absolute;inset:0;width:100%;height:100%}video{object-fit:contain}#aim{pointer-events:none;opacity:0;transition:opacity .2s}#aim.on{opacity:1}#aim.on.old{opacity:.3}
 #aim polygon{fill:var(--c);fill-opacity:.2;stroke:var(--c);stroke-width:4;stroke-linejoin:round;vector-effect:non-scaling-stroke}#aim .k{fill:#fff;stroke:var(--c);stroke-width:3;vector-effect:non-scaling-stroke}#aim .n{fill:var(--c)}#aim text{fill:#fff;font-weight:700;text-anchor:middle;dominant-baseline:central}
 #cue{position:absolute;left:12px;right:12px;bottom:18px;text-align:center;pointer-events:none}#cue span{background:#101418e0;font-size:20px;font-weight:700;padding:8px 18px;border-radius:6px;display:inline-block}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}#flash.on{animation:f .25s}@keyframes f{from{opacity:.7}}
+#page{position:absolute;inset:12px;width:calc(100% - 24px);height:calc(100% - 24px);object-fit:contain}#idle{color:#a3aeb8;font-size:18px;padding:24px;text-align:center}
+aside{width:300px;border-left:1px solid #36404a;overflow-y:auto;padding:12px}aside h2{font-size:16px;margin:0 0 8px}.doc{border-top:1px solid #36404a;padding:10px 0 14px}.doc:first-of-type{border-top:0}.doc p{margin:0 0 6px;font-size:14px;overflow-wrap:anywhere}.doc .r{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}.go{background:#ffd84a;border-color:#ffd84a;color:#101418;font-weight:700}
+.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.g button{display:block;padding:3px;border:2px solid transparent;font-size:12px;line-height:1.4;min-height:0;white-space:normal}.g button[aria-current=true]{border-color:#ffd84a}.g img,.g i{display:block;width:100%;aspect-ratio:3/4;object-fit:contain;background:#fff}.g i{background:#2a323a}
+@media(max-width:760px){aside{width:200px}.g{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #pair{grid-area:1/1;display:flex;flex-wrap:wrap;gap:20px 44px;align-items:center;justify-content:center;padding:24px;max-height:100%;overflow:auto}#qr{background:#fff;border-radius:10px;padding:14px;width:min(300px,70vw)}#qr svg{display:block;width:100%;height:auto}
 #pair div.t{max-width:25em}h2{font-size:22px;line-height:1.4;margin:0 0 10px}ol{padding-left:1.4em;margin:0 0 14px}#steps{list-style:none;padding:0;margin:0 0 14px;font-size:15px}#steps li{color:#8b97a2}#steps li::before{content:'○ '}#steps li.ok{color:#7ee09a}#steps li.ok::before{content:'✓ '}#help{border:1px solid #ffd84a;border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:14px}#help ol{margin:4px 0 0}#code{font:700 22px/1.4 ui-monospace,Menlo,monospace;letter-spacing:.06em;user-select:all}.s{font-size:14px;color:#a3aeb8;margin:0 0 10px}
 </style></head><body>
-<header><h1>iPhoneの画面</h1><span id="state" role="status">準備しています</span><span id="n"></span><button id="full" hidden>全画面</button></header>
-<main><video id="video" playsinline muted autoplay hidden></video><svg id="aim" aria-hidden="true"></svg><div id="flash"></div><div id="cue" hidden><span></span></div>
+<header><h1>iPhoneの画面</h1><span id="state" role="status">準備しています</span><span id="n"></span><button id="back" class="go" hidden>カメラの画面に戻る</button><button id="turn" hidden>回転</button><button id="full" hidden>全画面</button></header>
+<main><div id="film"><video id="video" playsinline muted autoplay hidden></video><svg id="aim" aria-hidden="true"></svg></div><img id="page" alt="取り込んだページ" hidden><div id="idle" hidden><p>iPhoneでカメラを開始すると、ここに映ります。</p><button id="renew2">コードを作り直す</button></div><div id="flash"></div><div id="cue" hidden><span></span></div>
 <section id="pair"><div id="qr"></div><div class="t"><h2 id="head">iPhoneのカメラでこのQRコードを読んでください</h2><ol><li>iPhoneをこのパソコンと同じWi-Fiにつなぐ</li><li>iPhoneの「カメラ」でQRコードを写し、出てきたリンクを押す</li><li>スキャンが始まると、その画面がここに映ります</li></ol>
 <ul id="steps"><li data-k="relay">インターネットの中継につながった</li><li data-k="found">iPhoneからの合図が届いた</li><li data-k="live">iPhoneと直接つながった</li><li data-k="film">映像が届いた</li></ul>
 <div id="help" hidden><b>つながらないとき</b><ol><li>iPhoneのWi-Fiが、このパソコンと同じ名前になっているか見る（ゲスト用Wi-Fiや会社・お店のWi-Fiでは使えないことがあります）</li><li id="hc">Macの「システム設定」→「プライバシーとセキュリティ」→「ローカルネットワーク」で、このブラウザをオンにして開き直す</li><li>VPNを使っていれば、iPhoneとMacの両方で切る</li><li>このページを、もう一方のブラウザ（SafariかChrome）で開いてみる</li></ol></div>
-<p class="s">一度つないだiPhoneなら、カメラを開始するだけで映ります。</p>
+<p class="s">一度つないだiPhoneなら、スキャナーアプリを開くだけでつながります。</p>
 <p class="s">QRコードを使わないときは、iPhoneのスキャナーアプリの「取り込む」→「パソコンの画面に映す」に、このコードを入れてください。<br><span id="code"></span></p>
 <p class="s">このコードを知っている人は映像を見られます。ほかの人に見られたときは作り直してください。</p><button id="renew">コードを作り直す</button></div></section></main>
-<script src="qrcode.js?v=14"></script><script src="link.js?v=14"></script>
-<script>
-{
-const $ = i => document.getElementById(i), v = $('video'); let code = '', link = null, view = null, flash = null;
-try { code = Beam.tidy(localStorage.scanLink); } catch {}
-const say = (t, c = '') => { $('state').textContent = t; $('state').className = c; };
-const TEXT = { relay: '中継サーバーにつながりません。つなぎ直しています', linking: 'iPhoneとつないでいます', live: 'つながっています', found: 'iPhoneが見つかりました。つないでいます', quiet: 'iPhoneからの合図がまだありません。iPhoneでスキャナーのカメラが動いているか確かめてください', dark: 'つながりましたが、映像がまだ届いていません。送り方を変えて試しています', stopped: 'iPhoneのカメラが止まりました。カメラを開始するとまた映ります', lost: '通信が切れました。つなぎ直しています', fail: 'iPhoneは見つかりましたが、直接つながりません。下の「つながらないとき」を見てください' };
-const step = (k, on = true) => document.querySelector(`#steps [data-k=${k}]`).classList.toggle('ok', on);
-let eye = 0; // Connected but black: say so and ask the phone to send it another way.
-function watch() { clearInterval(eye); let was = v.currentTime, n = 0; eye = setInterval(() => { if (v.hidden) return clearInterval(eye); if (v.videoWidth && v.currentTime > was) { step('film'); say(TEXT.live, 'live'); return clearInterval(eye); } was = v.currentTime; if (++n === 7) { say(TEXT.dark); link.dark(); clearInterval(eye); } else v.play().catch(() => {}); }, 1000); }
-function show(on) { v.hidden = $('full').hidden = !on; $('pair').hidden = on; if (!on) { v.srcObject = null; view = null; flash = null; $('cue').hidden = true; $('aim').replaceChildren(); $('aim').classList.remove('on'); $('n').textContent = ''; } }
-function draw() {
-  if (!view) return; const W = v.videoWidth, H = v.videoHeight, L = Array.isArray(view.a) ? view.a : []; $('cue').hidden = !view.c; $('cue').firstChild.textContent = view.c || ''; $('n').textContent = view.n || '';
-  if (flash !== null && view.s !== flash) { $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'on'; } flash = view.s;
-  if (W) { const z = Math.max(W / v.clientWidth, H / v.clientHeight); $('aim').setAttribute('viewBox', `0 0 ${W} ${H}`); $('aim').innerHTML = Beam.frames(L.map(([n, mute, q]) => ({ n: +n || 1, mute, q })), W, H, z); } $('aim').classList.toggle('on', !!L.length); $('aim').classList.toggle('old', !!view.o);
-}
-v.onresize = draw; addEventListener('resize', draw);
-function start(fresh) {
-  if (fresh || !code) { code = Beam.newCode(); } try { localStorage.scanLink = code; } catch {} link?.close(); show(false); $('code').textContent = code.match(/.{4}/g).join('-');
-  const q = qrcode(0, 'M'); q.addData(new URL('./?v=14#pair=' + code, location.href.split('#')[0]).href); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); say('iPhoneを待っています');
-  link = Beam.viewer(code, { state(s) { say(TEXT[s], s === 'live' ? 'live' : ''); $('help').hidden = s !== 'fail'; if (s !== 'live') { step('live', false); step('film', false); } if (s === 'found' || s === 'linking' || s === 'live') step('found'); if (s === 'quiet' || s === 'stopped') step('found', false); if (s === 'live') { step('live'); show(true); if (v.srcObject !== v.was) v.srcObject = v.was; v.play().catch(() => {}); watch(); } else if (s !== 'linking' && s !== 'found') show(false); }, stream(s) { v.was = s; if (!v.hidden) v.srcObject = s; }, view(m) { view = m; draw(); }, relay(ok) { step('relay', ok); if (ok && $('state').textContent !== TEXT.relay && $('state').textContent !== '準備しています') return; say(ok ? 'iPhoneを待っています' : TEXT.relay); } });
-}
-if (Beam.can) start(); else { $('pair').textContent = 'このブラウザでは使えません。最新のSafariかChromeで開いてください。'; say(''); }
-$('renew').onclick = () => start(true); $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) link?.wake(); }); addEventListener('online', () => link?.wake());
-}
-</script></body></html>
+<aside id="side" hidden><h2 id="sum" role="status"></h2><div id="docs"></div></aside>
+<script src="qrcode.js?v=15"></script><script src="link.js?v=15"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" async></script><script src="export.js?v=15"></script><script src="mac.js?v=15"></script>
+</body></html>

@@ -47,24 +47,34 @@ self.Beam = (() => {
   }
   const gathered = pc => pc.iceGatheringState === 'complete' ? 0 : Promise.race([new Promise(r => pc.addEventListener('icegatheringstatechange', () => pc.iceGatheringState === 'complete' && r())), wait(2500)]);
 
-  // The phone: greets when its camera starts, and answers every screen that asks for the picture.
-  function sender(code, stream, changed) {
-    const me = newCode(), P = new Map(); let R = null, over = false, last = '', vain = 0;
-    const count = () => [...P.values()].filter(p => p.pc.connectionState === 'connected').length, drop = id => { const p = P.get(id); if (p) { P.delete(id); p.pc.close(); changed(count()); } };
+  // The phone: stays joined to every screen that asks, shows it the camera while that runs, and hands over finished pages when asked for them.
+  // file(id, kind) gives a Blob: 'img' the page, 'ocr' its text.
+  function sender(code, changed, file) {
+    const me = newCode(), P = new Map(); let R = null, over = false, last = '', list = '', vain = 0, film = null;
+    const count = () => [...P.values()].filter(p => p.pc.connectionState === 'connected').length, drop = id => { const p = P.get(id); if (p) { P.delete(id); p.pc.close(); changed(count()); } }, call = () => { if (!over && !count()) R?.send({ k: 'cam', f: me }); };
+    // Sharp enough to read, light enough to leave the phone its strength for scanning.
+    const size = (tr, alt) => { const s = tr?.getSettings() || {}, big = Math.max(s.width || 1920, s.height || 1080); return { maxBitrate: alt ? 1.5e6 : 4e6, maxFramerate: 15, scaleResolutionDownBy: Math.max(1, big / (alt ? 800 : 1280)) }; };
+    const fit = async p => { try { const q = p.send.getParameters(); q.degradationPreference = 'maintain-resolution'; if (q.encodings?.[0]) Object.assign(q.encodings[0], size(film, p.alt)); await p.send.setParameters(q); } catch {} };
+    async function hand(p, m) {
+      const ch = p.box, b = await file(m.id, m.kind); if (ch.readyState !== 'open') return; if (!b) return ch.send(JSON.stringify({ k: 'none', id: m.id, kind: m.kind, v: m.v })); const d = await b.arrayBuffer(); if (ch.readyState !== 'open') return; ch.send(JSON.stringify({ k: 'file', id: m.id, kind: m.kind, v: m.v, n: d.byteLength }));
+      for (let i = 0; i < d.byteLength; i += 16384) { if (ch.bufferedAmount > 1e6) await Promise.race([new Promise(r => { ch.onbufferedamountlow = r; }), wait(1000)]); if (ch.readyState !== 'open') return; ch.send(d.slice(i, i + 16384)); }
+    }
     async function offer(to, alt) {
-      const old = P.get(to); if (old && old.pc.connectionState !== 'connected' && performance.now() - old.t < 8000) return; drop(to); const pc = new RTCPeerConnection(ICE), p = { pc, id: newCode(), t: performance.now() }; P.set(to, p); if (!count()) changed(0, ++vain > 2 ? 'fail' : 'link'); p.ch = pc.createDataChannel('view'); p.ch.onopen = () => { if (last) p.ch.send(last); };
-      pc.onconnectionstatechange = () => { if (P.get(to) !== p) return; if (pc.connectionState === 'failed') { drop(to); if (!count()) changed(0, 'fail'); } else { if (count()) vain = 0; changed(count()); } };
-      // Sharp enough to read, light enough to leave the phone its strength for scanning.
-      const tr = stream.getVideoTracks()[0], s = tr.getSettings(), big = Math.max(s.width || 1920, s.height || 1080), tc = pc.addTransceiver(tr, { direction: 'sendonly', streams: [stream], sendEncodings: [{ maxBitrate: alt ? 1.5e6 : 4e6, maxFramerate: 15, scaleResolutionDownBy: Math.max(1, big / (alt ? 800 : 1280)) }] }), send = tc.sender;
+      const old = P.get(to); if (old && old.pc.connectionState !== 'connected' && performance.now() - old.t < 8000) return; drop(to); const pc = new RTCPeerConnection(ICE), p = { pc, id: newCode(), t: performance.now(), alt }; P.set(to, p); if (!count()) changed(0, ++vain > 2 ? 'fail' : 'link'); p.ch = pc.createDataChannel('view'); p.ch.onopen = () => { if (last) p.ch.send(last); };
+      p.box = pc.createDataChannel('pages'); p.box.binaryType = 'arraybuffer'; p.box.bufferedAmountLowThreshold = 262144; p.box.onopen = () => { if (list) p.box.send(list); }; let line = Promise.resolve(); p.box.onmessage = e => { try { const m = JSON.parse(e.data); if (m.k === 'want') line = line.then(() => hand(p, m)).catch(() => {}); } catch {} };
+      let gone = 0; pc.onconnectionstatechange = () => { if (P.get(to) !== p) return; clearTimeout(gone); const s = pc.connectionState; if (s === 'failed') { drop(to); if (!count()) changed(0, 'fail'); call(); } else { if (count()) vain = 0; changed(count()); if (s === 'disconnected') gone = setTimeout(call, 4000); } };
+      const tc = pc.addTransceiver('video', { direction: 'sendonly', streams: [new MediaStream()], sendEncodings: [size(film, alt)] }); p.send = tc.sender; if (film) await p.send.replaceTrack(film);
       // VP8 plays everywhere and knows no size limits; H.264 between devices can stay black when a picture is larger than the level both agreed on. If no picture arrives all the same, the screen asks for the other way.
       try { const C = RTCRtpSender.getCapabilities('video').codecs, v = c => /VP8/i.test(c.mimeType); if (!alt && C.some(v)) tc.setCodecPreferences([...C.filter(v), ...C.filter(c => !v(c))]); } catch {}
-      await pc.setLocalDescription(); await gathered(pc); if (over || P.get(to) !== p) return pc.close(); try { const q = send.getParameters(); q.degradationPreference = 'maintain-resolution'; await send.setParameters(q); } catch {}
+      await pc.setLocalDescription(); await gathered(pc); if (over || P.get(to) !== p) return pc.close(); await fit(p);
       R.send({ k: 'offer', f: me, to, o: p.id, sdp: pc.localDescription.sdp });
     }
-    const ok = room(code, async m => { if (over) return; if (m.k === 'hello') offer(m.f, m.alt).catch(() => drop(m.f)); else if (m.k === 'answer' && m.to === me) { const p = P.get(m.f); if (p?.id === m.o && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => drop(m.f)); } }).then(r => { R = r; if (over) r.close(); else r.send({ k: 'cam', f: me }); });
-    changed(0, 'wait'); const nudge = setInterval(() => { if (!P.size && !document.hidden && ++nudged < 4) R?.send({ k: 'cam', f: me }); }, 15000); let nudged = 0;
-    return { show(m) { const t = JSON.stringify(m); last = t; for (const p of P.values()) if (p.sent !== t && p.ch.readyState === 'open' && p.ch.bufferedAmount < 60000) { p.ch.send(t); p.sent = t; } },
-      wake() { if (!count()) ok.then(() => R && !over && R.send({ k: 'cam', f: me })); },
+    room(code, async m => { if (over) return; if (m.k === 'hello') offer(m.f, m.alt).catch(() => drop(m.f)); else if (m.k === 'answer' && m.to === me) { const p = P.get(m.f); if (p?.id === m.o && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => drop(m.f)); } }).then(r => { R = r; if (over) r.close(); else call(); });
+    changed(0, 'wait'); let nudged = 0; const nudge = setInterval(() => { if (!P.size && !document.hidden && ++nudged < 4) call(); }, 15000);
+    return { film(tr) { film = tr || null; nudged = 0; for (const p of P.values()) p.send?.replaceTrack(film).then(() => film && fit(p)).catch(() => {}); if (film) call(); },
+      show(m) { const t = JSON.stringify(m); last = t; for (const p of P.values()) if (p.sent !== t && p.ch.readyState === 'open' && p.ch.bufferedAmount < 60000) { p.ch.send(t); p.sent = t; } },
+      pages(D, batch) { const t = JSON.stringify({ k: 'list', D, batch }); if (t === list) return; list = t; for (const p of P.values()) if (p.box.readyState === 'open') p.box.send(t); },
+      wake: call,
       close() { over = true; clearInterval(nudge); R?.close(); for (const { pc, ch } of P.values()) { try { ch.send('{"bye":1}'); } catch {} setTimeout(() => pc.close(), 300); } P.clear(); changed(0); } };
   }
 
@@ -76,7 +86,7 @@ self.Beam = (() => {
     const lost = why => { pc?.close(); pc = null; clearTimeout(timer); if (over) return; on.state(why); if (why === 'lost') { tries = 0; retry(1000); } };
     async function take(m) {
       pc?.close(); clearTimeout(timer); const q = pc = new RTCPeerConnection(ICE); offered = performance.now(); met = true; if (miss < 2) on.state('linking'); let gone = 0;
-      q.ontrack = e => { const s = e.streams[0] || new MediaStream([e.track]); on.stream(s); }; q.ondatachannel = e => { e.channel.onmessage = x => { if (pc !== q) return; try { const v = JSON.parse(x.data); if (v.bye) lost('stopped'); else on.view(v); } catch {} }; };
+      q.ontrack = e => { const s = e.streams[0] || new MediaStream([e.track]); on.stream(s); }; q.ondatachannel = e => { if (e.channel.label === 'pages') { e.channel.binaryType = 'arraybuffer'; return on.box(e.channel); } e.channel.onmessage = x => { if (pc !== q) return; try { const v = JSON.parse(x.data); if (v.bye) lost('stopped'); else on.view(v); } catch {} }; };
       q.onconnectionstatechange = () => { if (pc !== q) return; clearTimeout(gone); const s = q.connectionState; if (s === 'connected') { tries = miss = 0; clearTimeout(timer); on.state('live'); } else if (s === 'failed') { tries ? (++miss >= 2 && on.state('fail'), q.close(), pc = null, retry(1500)) : lost('lost'); } else if (s === 'disconnected') gone = setTimeout(() => pc === q && lost('lost'), 5000); };
       await q.setRemoteDescription({ type: 'offer', sdp: m.sdp }); await q.setLocalDescription(); await gathered(q); if (pc !== q || over) return; R.send({ k: 'answer', f: me, to: m.f, o: m.o, sdp: q.localDescription.sdp }); tries ||= 1; retry(12000);
     }
@@ -84,7 +94,7 @@ self.Beam = (() => {
     return { dark() { alt ^= 1; hello(); }, wake() { if (!live() && performance.now() - offered > 8000) { tries = 0; hello(); } }, close() { over = true; clearTimeout(timer); R?.close(); pc?.close(); pc = null; } };
   }
 
-  // The coloured frames, drawn alike on both screens. L: [{ q: corner points 0..1, n: number, mute }], z: picture dots per screen dot.
-  const frames = (L, W, H, z) => L.map(({ q, n, mute }) => { const P = q.map(p => [+p[0] * W, +p[1] * H]), c = HUE[(n - 1) % HUE.length], x = [0, 4, 8, 12].reduce((t, i) => t + P[i][0] / 4, 0), y = [0, 4, 8, 12].reduce((t, i) => t + P[i][1] / 4, 0), R = (L.length > 2 ? 17 : 26) * z; return `<g style="--c:${c}"><polygon points="${P.map(p => p.map(Math.round)).join(' ')}"/>${[0, 4, 8, 12].map(i => `<circle class="k" cx="${P[i][0]}" cy="${P[i][1]}" r="${6 * z}"/>`).join('')}${mute ? '' : `<circle class="n" cx="${x}" cy="${y}" r="${R}"/><text x="${x}" y="${y}" font-size="${R * 1.25}">${+n}</text>`}</g>`; }).join('');
+  // The coloured frames, drawn alike on both screens. L: [{ q: corner points 0..1, n: number, mute }], z: picture dots per screen dot, up: how far the whole picture is turned, so that the numbers stay upright.
+  const frames = (L, W, H, z, up = 0) => L.map(({ q, n, mute }) => { const P = q.map(p => [+p[0] * W, +p[1] * H]), c = HUE[(n - 1) % HUE.length], x = [0, 4, 8, 12].reduce((t, i) => t + P[i][0] / 4, 0), y = [0, 4, 8, 12].reduce((t, i) => t + P[i][1] / 4, 0), R = (L.length > 2 ? 17 : 26) * z; return `<g style="--c:${c}"><polygon points="${P.map(p => p.map(Math.round)).join(' ')}"/>${[0, 4, 8, 12].map(i => `<circle class="k" cx="${P[i][0]}" cy="${P[i][1]}" r="${6 * z}"/>`).join('')}${mute ? '' : `<circle class="n" cx="${x}" cy="${y}" r="${R}"/><text x="${x}" y="${y}" font-size="${R * 1.25}"${up ? ` transform="rotate(${-up} ${x} ${y})"` : ''}>${+n}</text>`}</g>`; }).join('');
   return { can, newCode, tidy, sender, viewer, frames };
 })();
