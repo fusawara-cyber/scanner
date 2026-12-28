@@ -3,7 +3,7 @@
 const $ = i => document.getElementById(i), v = $('video'); let code = '', link = null, view = null, flash = null;
 try { code = Beam.tidy(localStorage.scanLink); } catch {}
 const say = (t, c = '') => { $('state').textContent = t; $('state').className = c; };
-const TEXT = { relay: '中継サーバーにつながりません。つなぎ直しています', linking: 'iPhoneとつないでいます', live: 'つながっています', found: 'iPhoneが見つかりました。つないでいます', quiet: 'iPhoneからの合図がまだありません。iPhoneでスキャナーアプリを開いてください', dark: 'つながりましたが、映像がまだ届いていません。送り方を変えて試しています', stopped: 'iPhoneとの通信が終わりました。iPhoneでスキャナーアプリを開くとまたつながります', lost: '通信が切れました。つなぎ直しています', fail: 'iPhoneは見つかりましたが、直接つながりません。下の「つながらないとき」を見てください' };
+const TEXT = { relay: '中継サーバーにつながりません。つなぎ直しています', linking: 'iPhoneとつないでいます', live: 'つながっています', found: 'iPhoneが見つかりました。つないでいます', quiet: 'iPhoneを待っています。スキャナーを開いてもつながらなければ、スキャナーのカメラを下のQRコードに向けてください', dark: 'つながりましたが、映像がまだ届いていません。送り方を変えて試しています', stopped: 'iPhoneとの通信が終わりました。iPhoneでスキャナーアプリを開くとまたつながります', lost: '通信が切れました。つなぎ直しています', fail: 'iPhoneは見つかりましたが、直接つながりません。下の「つながらないとき」を見てください' };
 const step = (k, on = true) => document.querySelector(`#steps [data-k=${k}]`).classList.toggle('ok', on);
 let eye = 0; // Connected but black: say so and ask the phone to send it another way.
 function watch() { clearInterval(eye); let was = v.currentTime, n = 0; eye = setInterval(() => { if (v.hidden) return clearInterval(eye); if (v.videoWidth && v.currentTime > was) { step('film'); say(TEXT.live, 'live'); return clearInterval(eye); } was = v.currentTime; if (++n === 7) { say(TEXT.dark); link.dark(); clearInterval(eye); } else v.play().catch(() => {}); }, 1000); }
@@ -35,7 +35,7 @@ function draw() {
 v.onresize = draw; addEventListener('resize', draw);
 function start(fresh) {
   if (fresh || !code) { code = Beam.newCode(); } try { localStorage.scanLink = code; } catch {} link?.close(); show(false); $('code').textContent = code.match(/.{4}/g).join('-');
-  const q = qrcode(0, 'M'); q.addData(new URL('./?v=15#pair=' + code, location.href.split('#')[0]).href); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); say('iPhoneを待っています');
+  const q = qrcode(0, 'M'); q.addData(new URL('./?v=16#pair=' + code, location.href.split('#')[0]).href); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); say('iPhoneを待っています');
   link = Beam.viewer(code, { state(s) { say(TEXT[s], s === 'live' ? 'live' : ''); $('help').hidden = s !== 'fail'; if (s !== 'live') { step('live', false); step('film', false); } if (s === 'found' || s === 'linking' || s === 'live') step('found'); if (s === 'quiet' || s === 'stopped') step('found', false); if (s === 'live') { step('live'); show(true); watch(); } else if (s !== 'linking' && s !== 'found') show(false); }, stream(s) { v.was = s; if (!v.hidden) v.srcObject = s; }, box(ch) { join(ch); }, view(m) { const c = view?.cam; m.first = !view; view = m; draw(); if (c !== m.cam) list(); }, relay(ok) { step('relay', ok); if (ok && $('state').textContent !== TEXT.relay && $('state').textContent !== '準備しています') return; say(ok ? 'iPhoneを待っています' : TEXT.relay); } });
 }
 
@@ -83,5 +83,5 @@ async function save(d, f) {
 
 if (Beam.can) start(); else { $('pair').textContent = 'このブラウザでは使えません。最新のSafariかChromeで開いてください。'; say(''); }
 $('renew').onclick = $('renew2').onclick = () => start(true); addEventListener('keydown', e => { if (e.key === 'Escape' && look) $('back').click(); }); $('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
-document.addEventListener('visibilitychange', () => { if (!document.hidden) link?.wake(); }); addEventListener('online', () => link?.wake());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) link?.wake(); }); addEventListener('online', () => link?.wake()); addEventListener('pageshow', e => e.persisted && link?.wake());
 }

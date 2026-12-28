@@ -73,7 +73,7 @@ $('quad').onpointerdown = e => { const i = e.target.dataset?.i; if (i === undefi
 new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
-const iw = new Worker('imaging.js?v=15'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
+const iw = new Worker('imaging.js?v=16'), waits = new Map(); let seq = 0; iw.onmessage = e => { const w = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? w[1](new Error(e.data.error)) : w[0](e.data.pages); }; iw.onerror = () => { for (const w of waits.values()) w[1](new Error('画像処理を開始できませんでした')); waits.clear(); };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
 // Video frames are small: enlarged first, thin strokes and page numbers survive the straightening.
 const FINE = 2600;
@@ -215,7 +215,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=15'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=16'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -300,7 +300,7 @@ function trigger(by) {
 let ew = null, seen = null, drawn = [], aiming = 0;
 function follow() {
   clearTimeout(aiming); if (!stream || !S.aim) { seen = null; drawn = []; $('aim').replaceChildren(); $('aim').classList.remove('on'); return; } const v = $('video'), t = performance.now();
-  if (!ew) { ew = new Worker('imaging.js?v=15'); ew.onerror = () => { ew = null; }; }
+  if (!ew) { ew = new Worker('imaging.js?v=16'); ew.onerror = () => { ew = null; }; }
   if (!v.videoWidth || document.hidden || shooting) { aiming = setTimeout(follow, 200); return; }
   const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = follow.c ??= canvasOf(1, 1), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, W, H); const d = g.getImageData(0, 0, W, H);
   ew.onmessage = e => { const r = e.data.pages; if (r) { seen = { t: performance.now(), r }; paint(); } aiming = setTimeout(follow, Math.max(120, (performance.now() - t) * (depth ? 2 : .5))); };
@@ -342,12 +342,24 @@ addEventListener('hashchange', () => { if (paired() && !stream) startCam(); });
 $('linkurl').textContent = $('linkurl').href.replace(/^https?:\/\/|\?.*/g, '');
 $('linkgo').onclick = () => { if (pair($('linkcode').value)) { $('linkcode').value = ''; if (!stream) startCam(); } else $('linkbad').textContent = 'コードが違います。パソコンに出ている12文字を入れてください。'; }; $('linkcode').oninput = () => { $('linkbad').textContent = ''; };
 $('linkend').onclick = () => { code = ''; stage = ''; try { delete localStorage.scanLink; } catch {} cast(); };
+// The icon on the home screen remembers nothing of what Safari was told. So the scanner's own camera reads the computer's QR code, too: pointing it there is enough.
+let glance = 0; async function spot() {
+  clearTimeout(glance); if (!stream || !Beam.can) return; const v = $('video');
+  if (!seers && !shooting && !document.hidden && v.videoWidth) { try {
+    // Now and then one size happens to fail where the next one reads well.
+    spot.n = (spot.n || 0) + 1; const k = Math.min(1, [820, 1240, 640, 1010, 1500][spot.n % 5] / Math.max(v.videoWidth, v.videoHeight)), c = spot.c ??= canvasOf(1, 1); c.width = v.videoWidth * k; c.height = v.videoHeight * k; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, c.width, c.height); let t = '';
+    if (self.BarcodeDetector) { try { t = (await (spot.d ??= new BarcodeDetector({ formats: ['qr_code'] })).detect(c)).map(e => e.rawValue).find(e => /#pair=/.test(e)) || ''; } catch { spot.d = null; } }
+    if (!t) { zx ??= OCR.script(CDN + '@zxing/library@0.21.3/umd/index.min.js'); await zx; const Z = ZXing; try { t = new Z.QRCodeReader().decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(c))), new Map([[Z.DecodeHintType.TRY_HARDER, true]])).getText(); } catch {} }
+    const m = /#pair=([A-Z0-9]{12})$/.exec(t); if (m && stream && m[1] !== code && pair(m[1])) { hint('パソコンを登録しました。つないでいます'); held += 2500; if (lastShot.by === 'auto' && performance.now() - lastShot.t < 8000) queue.then(drop); }
+  } catch { zx = null; } }
+  glance = setTimeout(spot, 700);
+}
 let starting = false, again = false, opened = false; const startCam = async quiet => {
   if (stream || starting) return; starting = true;
   try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } }); }
   catch (e) { starting = false; if (quiet === true) { go('in'); say('カメラを使えませんでした。「カメラを開始」でもう一度試せます', true); } $('camnote').textContent = 'この画面ではカメラを使えません（' + (e.name === 'NotFoundError' ? 'カメラが見つかりません' : '許可されていません') + '）。「カメラアプリで撮る」か、ページをめくる様子を撮った動画の取り込みをお使いください。'; return false; }
   const v = $('video'); v.srcObject = stream; try { await v.play(); } catch (e) { starting = false; stream?.getTracks().forEach(t => t.stop()); stream = v.srcObject = null; go('in'); say('カメラの映像を出せませんでした。「カメラを開始」を押してください', true); return false; } starting = false; stream.getTracks()[0].onended = () => { again = document.hidden; stopCam(); }; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
-  testing = false; $('vtest').textContent = '声を試す'; watcher = new TurnWatcher(); due = 0; lastShot = { t: 0, by: '' }; $('cue').hidden = false; cues(); follow(); cast();
+  testing = false; $('vtest').textContent = '声を試す'; watcher = new TurnWatcher(); due = 0; lastShot = { t: 0, by: '' }; $('cue').hidden = false; cues(); follow(); cast(); spot();
   tick = setInterval(() => {
     if (!v.videoWidth || shooting) return; const t = performance.now(), px = peek(v); let s = watcher.frame(px, t), no = ''; if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (S.turn || S.timer) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
     if (s === 'shoot' && (S.turn || S.timer) && (no = nothing(px))) { m = no; due = 0; }
@@ -479,5 +491,6 @@ showS(); go('in'); draw();
 })();
 $('cam').onclick = () => stream ? stopCam() : startCam();
 // Phones take the camera away while another app is in front: pick up again on return.
+addEventListener('online', () => beam?.wake()); addEventListener('pageshow', e => e.persisted && beam?.wake());
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; beam?.wake(); if (stream) { $('video').play().catch(() => {}); } else if (again) { again = false; startCam(true); } });
 }
