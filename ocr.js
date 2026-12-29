@@ -11,7 +11,8 @@ const OCR = (() => {
   async function engine(code, note) {
     if (live.has(code)) { const w = live.get(code); live.delete(code); live.set(code, w); return w; }
     // Two readers at most: vertical books need one for the text and one for the page numbers.
-    if (live.size > 1) { const [k, w] = live.entries().next().value; live.delete(k); await w.terminate(); }
+    // On a phone while the camera runs, memory is short: only one.
+    while (live.size > (lean_ ? 0 : 1)) { const [k, w] = live.entries().next().value; live.delete(k); await w.terminate(); }
     if (!lib) { lib = script(TESS + 'tesseract.min.js'); lib.catch(() => { lib = null; }); } await lib;
     kept[code] ??= await langData(code, note); note?.('文字認識を準備中');
     // The worker's own fetch is answered with the dictionary already in hand, so it never needs the network.
@@ -24,6 +25,7 @@ const OCR = (() => {
   const J = '\\u3000-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef', gap = new RegExp(`(?<=[${J}])[ \\t]+(?=[${J}0-9])|(?<=[0-9])[ \\t]+(?=[${J}])`, 'g');
   const tidy = t => t.replace(gap, '').replace(/[ \t]+/g, ' ').replace(/(\d)[,，] +(?=\d{3})/g, '$1,').trim();
   // Give back the memory of the readers not in use.
+  let lean_ = false; const lean = on => { lean_ = !!on; };
   const rest = () => serial(async () => { for (const w of live.values()) await w.terminate(); live.clear(); });
   const serial = f => { const r = chain.then(f); chain = r.catch(() => {}); return r; };
 
@@ -37,7 +39,7 @@ const OCR = (() => {
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
   const greyOf = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height); for (let i = 0; i < g.length; i++) g[i] = d[i * 4]; return g; };
   function ask(canvas, vert, note, boxes, soft) {
-    if (!rw) { rw = new Worker('reader.js?v=19', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    if (!rw) { rw = new Worker('reader.js?v=20', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
     const ink = soft && soft.width === canvas.width && soft.height === canvas.height ? greyOf(soft).buffer : null, id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert, boxes, ink }, ink ? [d.data.buffer, ink] : [d.data.buffer]); });
   }
   // Lines that merely wrap belong to one paragraph, also from the foot of one tier to the head of the next. A new one starts indented, after a line that stops short, or in another size.
@@ -89,7 +91,7 @@ const OCR = (() => {
     const w = await engine(code === 'jpn_vert' ? 'jpn' : code, note);
     await w.setParameters({ tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' });
     // An unsure reading is tried again at other sizes. Unsure numbers still help, as the check weighs them against their neighbours.
-    try { for (const b of bits) { let best = null; for (const px of [48, 36, 64]) { const k = px / b.h, c = document.createElement('canvas'); c.width = b.w * k + 60; c.height = px + 60; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, b.x - 2, b.y - 2, b.w + 4, b.h + 4, 28, 28, (b.w + 4) * k, (b.h + 4) * k); const { data } = await w.recognize(c), t = data.text.replace(/\s/g, ''); if (/^[1-9]\d{0,3}$/.test(t) && data.confidence > (best?.c ?? 30)) best = { n: +t, c: data.confidence }; if (best?.c > 75) break; } if (best) out.push({ n: best.n, q: best.c > 55 ? 0.95 : 0.7 }); } }
+    try { for (const b of bits) { let best = null; for (const px of [48, 36, 64]) { const k = px / b.h, c = document.createElement('canvas'); c.width = b.w * k + 60; c.height = px + 60; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(canvas, b.x - 2, b.y - 2, b.w + 4, b.h + 4, 28, 28, (b.w + 4) * k, (b.h + 4) * k); const { data } = await w.recognize(c), t = data.text.replace(/\s/g, ''); c.width = c.height = 0; if (/^[1-9]\d{0,3}$/.test(t) && data.confidence > (best?.c ?? 30)) best = { n: +t, c: data.confidence }; if (best?.c > 75) break; } if (best) out.push({ n: best.n, q: best.c > 55 ? 0.95 : 0.7 }); } }
     finally { await w.setParameters({ tessedit_char_whitelist: '', tessedit_pageseg_mode: '3' }); }
     return out;
   });
@@ -100,7 +102,7 @@ const OCR = (() => {
   // Read a reduced copy each way up; the way that reads most confidently is upright.
   const upright = (canvas, code, note) => serial(async () => {
     const w = await engine(code, note), res = {};
-    const score = async d => { const { data } = await w.recognize(turned(canvas, d, 1300)); let s = 0, n = 0; for (const q of data.words) { const k = q.text.trim().length; if (k && q.confidence > 0) { s += q.confidence * k; n += k; } } return { avg: n ? s / n : 0, sum: s, n }; };
+    const score = async d => { const pic = turned(canvas, d, 1300), { data } = await w.recognize(pic); pic.width = pic.height = 0; let s = 0, n = 0; for (const q of data.words) { const k = q.text.trim().length; if (k && q.confidence > 0) { s += q.confidence * k; n += k; } } return { avg: n ? s / n : 0, sum: s, n }; };
     note?.('文字の向きを確認中'); res[0] = await score(0); if (res[0].n < 4) { /* too little text upright; still try the others */ } else if (res[0].avg > 84) return 0;
     res[180] = await score(180); if (Math.max(res[0].avg, res[180].avg) < 70) { res[90] = await score(90); res[270] = await score(270); }
     let b = 0; for (const d in res) if (res[d].n >= 4 && res[d].avg > res[b].avg) b = +d;
@@ -116,7 +118,7 @@ const OCR = (() => {
     if (last) C.sort((a, b) => (b[0] === last.deg && b[1] === last.code) - (a[0] === last.deg && a[1] === last.code));
     let best = { avg: 0, deg: 0, code: null }; note?.('文字の向きを確認中');
     for (const L of [C, other.filter(keep)]) { for (const [deg, code] of L) {
-      const w = await engine(code, note); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '6' }); const { data } = await w.recognize(turned(patch, deg, 1300)); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '3' });
+      const w = await engine(code, note); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '6' }); const pic = turned(patch, deg, 1300), { data } = await w.recognize(pic); pic.width = pic.height = 0; await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '3' });
       let s = 0, n = 0; for (const q of data.words) { const k = q.text.trim().length; if (k) { s += Math.max(0, q.confidence) * k; n += k; } } const avg = n > 11 ? s / n : 0; best.tried = [...(best.tried || []), [deg, code, Math.round(avg), n]];
       if (avg > best.avg) best = { ...best, avg, deg, code }; if (avg > 64) return best;
     } if (best.avg > 68) break; const T = best.tried.map(t => t[2]).sort((a, b) => b - a); if (best.avg > 30 && best.avg > (T[1] || 0) * 1.5) break; } // One way stands out: the others need no further trial.
@@ -153,5 +155,5 @@ const OCR = (() => {
     } else if (!title) title = (o?.text || '').split('\n').find(l => l.trim().length > 1) || '';
     return { date: o?.date || dateOf(o?.text || ''), type: o?.type || type, title: title.replace(/\s*[_”“"'|]+\s*/g, ' ').replace(/[\\/:*?"<>|\n]/g, '').trim().slice(0, 30), folder };
   }
-  return { read, spread, rest, pageNo, upright, facing, table, describe, script };
+  return { read, spread, rest, lean, pageNo, upright, facing, table, describe, script };
 })();
