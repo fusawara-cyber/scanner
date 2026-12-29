@@ -35,7 +35,7 @@ function draw() {
 v.onresize = draw; addEventListener('resize', draw);
 function start(fresh) {
   if (fresh || !code) { code = Beam.newCode(); } try { localStorage.scanLink = code; } catch {} link?.close(); show(false); $('code').textContent = code.match(/.{4}/g).join('-');
-  const q = qrcode(0, 'M'); q.addData(new URL('./?v=20#pair=' + code, location.href.split('#')[0]).href); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); say('iPhoneを待っています');
+  const q = qrcode(0, 'M'); q.addData(new URL('./?v=21#pair=' + code, location.href.split('#')[0]).href); q.make(); $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); say('iPhoneを待っています');
   link = Beam.viewer(code, { state(s) { say(TEXT[s], s === 'live' ? 'live' : ''); $('help').hidden = s !== 'fail'; if (s !== 'live') { step('live', false); step('film', false); } if (s === 'found' || s === 'linking' || s === 'live') step('found'); if (s === 'quiet' || s === 'stopped') step('found', false); if (s === 'live') { step('live'); show(true); watch(); } else if (s !== 'linking' && s !== 'found') show(false); }, stream(s) { v.was = s; if (!v.hidden) v.srcObject = s; }, box(ch) { join(ch); }, view(m) { const c = view?.cam; m.first = !view; view = m; draw(); if (c !== m.cam) list(); }, relay(ok) { step('relay', ok); if (ok && $('state').textContent !== TEXT.relay && $('state').textContent !== '準備しています') return; say(ok ? 'iPhoneを待っています' : TEXT.relay); } });
 }
 

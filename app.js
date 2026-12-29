@@ -103,7 +103,7 @@ new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 /* ---------- image work ---------- */
 // The worker keeps the memory of the largest picture it has seen. On a phone it is closed after each photo and started again for the next, which gives all of it back.
 let iw = null, seq = 0; const waits = new Map(); function hands() {
-  if (iw) return iw; const w = iw = new Worker('imaging.js?v=20'); w.onmessage = e => { const j = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? j[1](new Error(e.data.error)) : j[0](e.data.pages); }; w.onerror = () => { if (iw === w) iw = null; for (const j of waits.values()) j[1](new Error('画像処理を開始できませんでした')); waits.clear(); }; return w;
+  if (iw) return iw; const w = iw = new Worker('imaging.js?v=21'); w.onmessage = e => { const j = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? j[1](new Error(e.data.error)) : j[0](e.data.pages); }; w.onerror = () => { if (iw === w) iw = null; for (const j of waits.values()) j[1](new Error('画像処理を開始できませんでした')); waits.clear(); }; return w;
 }
 const letGo = () => { if (iw && S.light && !waits.size) { iw.terminate(); iw = null; } };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
@@ -278,7 +278,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=20'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=21'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -364,7 +364,7 @@ function trigger(by) {
 let ew = null, seen = null, drawn = [], aiming = 0;
 function follow() {
   clearTimeout(aiming); if (!stream || !S.aim) { seen = null; drawn = []; $('aim').replaceChildren(); $('aim').classList.remove('on'); return; } const v = $('video'), t = performance.now();
-  if (!ew) { ew = new Worker('imaging.js?v=20'); ew.onerror = () => { ew = null; }; }
+  if (!ew) { ew = new Worker('imaging.js?v=21'); ew.onerror = () => { ew = null; }; }
   if (!v.videoWidth || document.hidden || shooting) { aiming = setTimeout(follow, 200); return; }
   const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = follow.c ??= canvasOf(1, 1), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, W, H); const d = g.getImageData(0, 0, W, H);
   ew.onmessage = e => { const r = e.data.pages; if (r) { seen = { t: performance.now(), r }; paint(); } aiming = setTimeout(follow, Math.max(120, (performance.now() - t) * (depth ? 2 : .5))); };
