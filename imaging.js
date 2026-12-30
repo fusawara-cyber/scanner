@@ -1073,7 +1073,7 @@ function aim(img, o) {
 }
 
 if (typeof module !== 'undefined') module.exports = { lower, aim, components, process, shrink, skewAngle, eraseFingers, glyphs, slopes, weigh, level, levelled, flat, outline, survey };
-else importScripts('numbers.js?v=25'), self.onmessage = e => {
+else importScripts('numbers.js?v=26'), self.onmessage = e => {
   const { id, w, h, buf, opt } = e.data;
   try { if (e.data.num) return self.postMessage({ id, pages: Numbers.find({ w, h, d: new Uint8ClampedArray(buf), soft: e.data.ink }, components) }); if (e.data.aim) return self.postMessage({ id, pages: aim({ w, h, d: new Uint8ClampedArray(buf) }, e.data.aim) }); if (e.data.look) return self.postMessage({ id, pages: survey({ w, h, d: new Uint8ClampedArray(buf) }) }); const r = process({ w, h, d: new Uint8ClampedArray(buf) }, opt); for (const p of r) { p.nums = Numbers.find(p, components); if (p.foot && !opt.multi && !p.off) try { p.nums = lower(p.foot, p.nums, Numbers.find); } catch (e) { console.warn('foot', e); } delete p.foot; } self.postMessage({ id, pages: r }, [...new Set(r.flatMap(p => p.soft ? [p.d.buffer, p.soft.buffer] : [p.d.buffer]))]); }
   catch (err) { self.postMessage({ id, error: String(err && err.message || err) }); }
