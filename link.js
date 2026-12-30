@@ -63,7 +63,7 @@ self.Beam = (() => {
     }
     async function offer(to, alt) {
       const old = P.get(to); if (old && old.pc.connectionState !== 'connected' && performance.now() - old.t < 8000) return; drop(to); const pc = new RTCPeerConnection(ICE), p = { pc, id: newCode(), t: performance.now(), alt }; P.set(to, p); if (!count()) changed(0, ++vain > 2 ? 'fail' : 'link'); p.ch = pc.createDataChannel('view'); p.ch.onopen = () => { if (last) p.ch.send(last); };
-      p.box = pc.createDataChannel('pages'); p.box.binaryType = 'arraybuffer'; p.box.bufferedAmountLowThreshold = 262144; p.box.onopen = () => { if (list) p.box.send(list); }; let line = Promise.resolve(); p.box.onmessage = e => { try { const m = JSON.parse(e.data); if (m.k === 'want') line = line.then(() => hand(p, m)).catch(() => {}); } catch {} };
+      p.box = pc.createDataChannel('pages'); p.box.binaryType = 'arraybuffer'; p.box.bufferedAmountLowThreshold = 262144; p.box.onopen = () => { if (list) p.box.send(list); }; let line = Promise.resolve(); p.box.onmessage = e => { try { const m = JSON.parse(e.data); if (m.k === 'lead') { p.lead = true; changed(count()); } if (m.k === 'want') line = line.then(() => hand(p, m)).catch(() => {}); } catch {} };
       let gone = 0; pc.onconnectionstatechange = () => { if (P.get(to) !== p) return; clearTimeout(gone); const s = pc.connectionState; if (s === 'failed') { drop(to); if (!count()) changed(0, 'fail'); call(); } else { if (count()) vain = 0; changed(count()); if (s === 'disconnected') gone = setTimeout(call, 4000); } };
       const tc = pc.addTransceiver('video', { direction: 'sendonly', streams: [new MediaStream()], sendEncodings: [size(film, alt)] }); p.send = tc.sender; if (film) await p.send.replaceTrack(film);
       // VP8 plays everywhere and knows no size limits; H.264 between devices can stay black when a picture is larger than the level both agreed on. If no picture arrives all the same, the screen asks for the other way.
@@ -73,7 +73,7 @@ self.Beam = (() => {
     }
     room(code, async m => { if (over) return; if (m.k === 'hello') offer(m.f, m.alt).catch(() => drop(m.f)); else if (m.k === 'answer' && m.to === me) { const p = P.get(m.f); if (p?.id === m.o && p.pc.signalingState === 'have-local-offer') await p.pc.setRemoteDescription({ type: 'answer', sdp: m.sdp }).catch(() => drop(m.f)); } }, null, () => call(true)).then(r => { R = r; if (over) r.close(); else call(); });
     changed(0, 'wait'); const nudge = setInterval(() => { if (!document.hidden) call(true); }, 12000);
-    return { film(tr) { film = tr || null; for (const p of P.values()) p.send?.replaceTrack(film).then(() => film && fit(p)).catch(() => {}); if (film) call(); },
+    return { led: () => [...P.values()].some(p => p.lead && p.pc.connectionState === 'connected'), film(tr) { film = tr || null; for (const p of P.values()) p.send?.replaceTrack(film).then(() => film && fit(p)).catch(() => {}); if (film) call(); },
       show(m) { const t = JSON.stringify(m); last = t; for (const p of P.values()) if (p.sent !== t && p.ch.readyState === 'open' && p.ch.bufferedAmount < 60000) { p.ch.send(t); p.sent = t; } },
       pages(D, batch) { const t = JSON.stringify({ k: 'list', D, batch }); if (t === list) return; list = t; for (const p of P.values()) if (p.box.readyState === 'open') p.box.send(t); },
       // Back from sleep or another app: the old lines may be dead without saying so.
