@@ -6,7 +6,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 /* ---------- settings ---------- */
 const maxPx = () => S.light ? Math.min(+S.max, fell.calm ? 2600 : 3000) : +S.max, readPx = () => S.light ? 2000 : 2500;
-const S = { mode: 'book', turn: true, sens: 6, wait: 8, open: true, desk: '', kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, aim: true, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
+const S = { mode: 'book', turn: true, sens: 6, wait: 8, open: true, cam: '', camName: '', desk: '', kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, aim: true, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
 try { Object.assign(S, JSON.parse(localStorage.scanSettings || '{}')); } catch {}
 // The old starting strength wiped faint handwriting: move those who never changed it.
 if (!S.look) { S.look = 1; if (+S.bleed === 50) S.bleed = 30; }
@@ -24,7 +24,7 @@ function showS() {
   $('k-shot').textContent = KN[S.kshot] || S.kshot; $('k-undo').textContent = KN[S.kundo] || S.kundo;
   for (const b of $('modes').children) b.setAttribute('aria-pressed', b.dataset.m === S.mode);
 }
-document.addEventListener('input', e => { const k = e.target.id?.startsWith('s-') && e.target.id.slice(2); if (!k) return; S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; saveS(); showS(); if (k === 'voice' || k === 'clap') cues(); if (k === 'pno') draw(); if (k === 'aim') follow(); if (k === 'timer' || k === 'every') due = 0; if (k === 'blank' || k === 'skip') { for (const p of pages) if (!p.kept) p.off = isBlank(p); draw(); } if (['tpl', 'rules'].includes(k)) drawDocs(); });
+document.addEventListener('input', e => { const k = e.target.id?.startsWith('s-') && e.target.id.slice(2); if (!k) return; S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; saveS(); showS(); if (k === 'cam') { S.camName = S.cam ? e.target.selectedOptions[0].textContent : ''; saveS(); if (stream || seek) { if (stream) stopCam(); noSeek(); startCam(); } } if (k === 'voice' || k === 'clap') cues(); if (k === 'pno') draw(); if (k === 'aim') follow(); if (k === 'timer' || k === 'every') due = 0; if (k === 'blank' || k === 'skip') { for (const p of pages) if (!p.kept) p.off = isBlank(p); draw(); } if (['tpl', 'rules'].includes(k)) drawDocs(); });
 $('modes').onclick = e => { const b = e.target.closest('button'); if (b) { S.mode = b.dataset.m; saveS(); showS(); } };
 
 /* ---------- pages, storage, undo ---------- */
@@ -68,7 +68,7 @@ function drawShelf() {
 function twice(name, sure, f) { let t = 0; return el('button', { textContent: name, onclick: e => { const b = e.currentTarget; if (Date.now() - t > 4000) { t = Date.now(); b.textContent = sure; setTimeout(() => { b.textContent = name; }, 4000); return; } t = 0; f(); } }); }
 const fresh = () => { retake = null; if (own().length || tip !== book) begin(); else tip.ended = false; startCam(); }, further = () => { tip.ended = false; persist(); startCam(); };
 // Ending the shoot ends the scan: the next photo begins a new one, unless told to go on with this one.
-const finish = () => { if (!retake) { tip.ended = true; persist(); } stopCam(); };
+const finish = () => { noSeek(); if (!retake) { tip.ended = true; persist(); } stopCam(); };
 // Once stored, the photo is used from the device's storage instead of being held in memory.
 const keepSrc = (id, b) => { srcs.set(id, b); store('src', id, b).then(() => load('src', id)).then(f => { if (f?.size === b.size && srcs.get(id) === b) srcs.set(id, f); }); };
 const mark = () => { past.push(pages.map(p => ({ ...p }))); if (past.length > 30) past.shift(); };
@@ -457,13 +457,29 @@ let awake = null; async function stay() { if (!stream) { awake?.release().catch(
 const running = on => { try { on ? localStorage.scanRun = Date.now() : localStorage.removeItem('scanRun'); } catch {} };
 const fell = (() => { try { const t = +localStorage.scanRun || 0, F = JSON.parse(localStorage.scanFalls || '[]').filter(x => Date.now() - x < 2592e5), now = Date.now() - t < 12e5; if (now) F.push(Date.now()); localStorage.scanFalls = JSON.stringify(F); localStorage.removeItem('scanRun'); return { now, calm: F.length > 1 }; } catch { return {}; } })();
 addEventListener('pagehide', () => running(false));
+// A Mac lends itself the camera of an iPhone lying nearby. Which camera to use: the one chosen by hand, or else, on a Mac, the iPhone. Names are known only once the camera has been allowed.
+const MAC = /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints < 2, isPhone = d => /iPhone|iPad/i.test(d.label) && !/desk ?view|デスクビュー/i.test(d.label);
+async function lenses() {
+  let L = []; try { L = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch {} const N = L.filter(d => d.label), mine = S.cam && (N.find(d => d.deviceId === S.cam) || N.find(d => d.label === S.camName));
+  if (N.length) { const opt = (value, textContent) => el('option', { value, textContent }); const O = [opt('', MAC ? '自動（iPhoneを探す）' : '自動'), ...N.map(d => opt(d.deviceId, d.label)), ...(S.cam && !mine ? [opt(S.cam, S.camName + '（つながっていません）')] : [])], key = L => [...L].map(o => o.value + o.textContent).join(), v = mine ? mine.deviceId : S.cam; /* an open list would close when made anew */ if (key(O) !== key($('s-cam').options)) $('s-cam').replaceChildren(...O); if ($('s-cam').value !== v) $('s-cam').value = v; $('lens').hidden = matchMedia('(pointer:coarse)').matches || (N.length < 2 && !MAC && !S.cam); }
+  return { named: N.length > 0, use: mine || (MAC && N.find(isPhone)) || null };
+}
+// No iPhone in sight: look again every little while and start by itself once it is there. The camera asked for first is held for a minute, since some browsers name the cameras only as long as one is in use.
+let seek = 0, holding = null; const blankText = $('empty').textContent; const unhold = () => { holding?.getTracks().forEach(t => t.stop()); holding = null; }, noSeek = () => { clearInterval(seek); seek = 0; unhold(); $('empty').textContent = blankText; };
+function awaitPhone(s) {
+  noSeek(); holding = s || null; const until = Date.now() + 6e4, t = 'iPhoneのカメラを待っています。iPhoneをMacの近くに置き、画面をロックしてください'; go('in'); say('iPhoneのカメラを待っています'); $('empty').textContent = t + '。'; $('camnote').textContent = t + '。ほかのカメラは「使うカメラ」で選べます。';
+  seek = setInterval(async () => { if (Date.now() > until) unhold(); if (stream || starting || document.hidden || !(await lenses()).use || !seek) return; clearInterval(seek); seek = 0; $('empty').textContent = blankText; if (await startCam(true)) say(summary()); unhold(); }, 1500); return false;
+}
+navigator.mediaDevices?.addEventListener?.('devicechange', () => lenses());
 let starting = false, again = false; const startCam = async quiet => {
-  if (stream || starting) return; starting = true;
-  const video = { facingMode: { ideal: 'environment' }, width: { ideal: fell.calm ? 2560 : 3840 }, height: { ideal: fell.calm ? 1440 : 2160 } };
+  if (stream || starting) return; starting = true; if (quiet !== true) noSeek(); let lens = await lenses(); if (MAC && lens.named && !lens.use) { starting = false; return awaitPhone(); }
+  const video = { ...(lens.use ? { deviceId: { exact: lens.use.deviceId } } : { facingMode: { ideal: 'environment' } }), width: { ideal: fell.calm ? 2560 : 3840 }, height: { ideal: fell.calm ? 1440 : 2160 } };
   // Camera and microphone in one question instead of two.
   try { if (S.clap && !mic) try { stream = await navigator.mediaDevices.getUserMedia({ video, audio: EAR }); const a = stream.getAudioTracks(); a.forEach(t => stream.removeTrack(t)); ears = new MediaStream(a); } catch {} stream ||= await navigator.mediaDevices.getUserMedia({ video }); }
   catch (e) { starting = false; if (quiet === true) { go('in'); say('カメラを使えませんでした。「カメラを開始」でもう一度試せます', true); } $('camnote').textContent = 'この画面ではカメラを使えません（' + (e.name === 'NotFoundError' ? 'カメラが見つかりません' : '許可されていません') + '）。「カメラアプリで撮る」か、ページをめくる様子を撮った動画の取り込みをお使いください。'; return false; }
-  const v = $('video'); v.srcObject = stream; try { await v.play(); } catch (e) { starting = false; stream?.getTracks().forEach(t => t.stop()); ears?.getTracks().forEach(t => t.stop()); ears = null; stream = v.srcObject = null; go('in'); say('カメラの映像を出せませんでした。「カメラを開始」を押してください', true); return false; } starting = false; stream.getTracks()[0].onended = () => { again = document.hidden; stopCam(); }; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
+  // The first time, the names come only with the permission: change over to the right camera now.
+  if (!lens.use && (MAC || S.cam)) { lens = await lenses(); if (lens.use && lens.use.deviceId !== stream.getVideoTracks()[0].getSettings().deviceId) { const s = stream; try { stream = await navigator.mediaDevices.getUserMedia({ video: { ...video, facingMode: undefined, deviceId: { exact: lens.use.deviceId } } }); } catch { lens.use = null; } if (stream !== s) s.getTracks().forEach(t => t.stop()); } if (MAC && !lens.use) { const s = stream; stream = null; starting = false; ears?.getTracks().forEach(t => t.stop()); ears = null; return awaitPhone(s); } }
+  const v = $('video'); v.srcObject = stream; try { await v.play(); } catch (e) { starting = false; stream?.getTracks().forEach(t => t.stop()); ears?.getTracks().forEach(t => t.stop()); ears = null; stream = v.srcObject = null; go('in'); say('カメラの映像を出せませんでした。「カメラを開始」を押してください', true); return false; } starting = false; stream.getTracks()[0].onended = () => { again = document.hidden; stopCam(); if (MAC && !again && !S.cam) awaitPhone(); }; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
   OCR.lean(S.light); running(true); stay(); testing = false; $('vtest').textContent = '声を試す'; watcher = new TurnWatcher(); due = 0; lastShot = { t: 0, by: '' }; $('cue').hidden = false; cues(); follow(); cast(); spot();
   tick = setInterval(() => {
     if (!v.videoWidth || shooting) return; const turns = S.turn && !retake, clock = S.timer && !retake, t = performance.now(), px = peek(v); let s = watcher.frame(px, t), no = ''; if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (turns || clock) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
@@ -589,12 +605,12 @@ function go(t) { document.body.dataset.tab = t; const wide = matchMedia('(min-wi
 let lastPane = 'in'; for (const k of ['page', 'in', 'fix', 'text', 'out', 'box']) $('tab-' + k).onclick = () => { go(k); draw(); };
 matchMedia('(min-width:640px)').addEventListener('change', () => go(document.body.dataset.tab));
 self.scanner = { get pages() { return pages; }, docs, checks, idle: () => queue };
-showS(); go('in'); draw();
+showS(); go('in'); draw(); lenses();
 (async () => { const p = await load('state', 'pages'), b = await load('state', 'book'); shelf = await load('state', 'scans') || []; if (p?.length) await bring(p); if (b) book = tip = b; else if (pages.length) book.ended = true; if (pages.length) go('page'); draw(); say(summary());
   // Opening the app is the start signal: the camera comes on at once. What was scanned before stays, and the new pages begin a new document.
   let on = false; const linked = paired(); if (!linked) cast(); if ((S.open || linked) && navigator.mediaDevices?.getUserMedia) { if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true })); on = await startCam(true); }
   const late = await unfinished(), kept = live().filter(p => !p.sample).length; if (fell.now && (kept || late)) { const t = '途中で閉じましたが、' + (kept ? `${kept}ページは残っています。` : '') + (late ? `撮りかけの${late}枚を読み直します。` : '') + '続きから撮れます'; say(t); if (on) { hint(t); held += 5000; } }
-  if (!on && !p && !pages.length && !S.light) trySample('book');
+  if (!on && !seek && !p && !pages.length && !S.light) trySample('book');
 })();
 // An app on the home screen forgets the camera's permission whenever it is closed; a page in Safari can keep it.
 if (/iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { $('grant').hidden = false; $('grant-app').hidden = !(navigator.standalone || matchMedia('(display-mode:standalone)').matches); }

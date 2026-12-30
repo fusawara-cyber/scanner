@@ -66,6 +66,7 @@ body.cam nav,body.cam .pane,body.cam claude-header{display:none}body.cam #stage{
 body.cam #view{padding:0}
 /* iPhone: Safari tints and blurs the strip behind the clock with whatever colour the page has. Keep the page from sliding under it and give it one solid colour. */
 html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body.cam),body.cam{background:#101418}
+@media(min-width:640px) and (pointer:fine){html:has(body.cam),body.cam{background:var(--bg)}}
 @media(pointer:coarse){body{position:fixed;inset:0;width:100%;height:auto!important}claude-header,nav{position:relative;z-index:3;background:var(--bg)}#camtop{background:#101418}#cue{top:auto;bottom:max(14px,env(safe-area-inset-bottom,0px))}}
 </style></head><body data-tab="in">
 <claude-header><img src="icons/icon.svg?v=22" alt="" width="28" height="28" style="border-radius:7px;flex:none"><h1>スキャナーアプリ</h1><div id="status" role="status">準備中</div></claude-header>
@@ -79,6 +80,7 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <div class="row"><button id="cam" class="go">カメラを開始</button><button id="shot" disabled>撮影する</button></div>
 <p class="note" id="camnote" style="margin-top:8px" role="status">下で選んだ合図で、次のページを読み取ります。</p>
 <div id="live" hidden><i></i></div>
+<label class="f" id="lens" hidden><span>使うカメラ</span><select id="s-cam"><option value="">自動</option></select></label>
 <label class="f"><span>本を置く台の色</span><select id="s-desk"><option value="">自動</option><option value="white">白・うすい色</option><option value="gray">灰色</option><option value="black">黒</option><option value="wood">木目・茶色</option><option value="other">そのほかの色</option></select></label><p class="note">本と台の境目を見つける手がかりにします。撮ったあとに変えたときは、「補正」の「すべてに反映」を押してください。</p>
 <label class="t"><input type="checkbox" id="s-open"><span>開いたらすぐスキャンを始める<small>アプリを開くと同時にカメラが動きます</small></span></label>
 <details id="grant" class="note" hidden><summary>カメラの許可を毎回聞かれるとき</summary><p id="grant-app" hidden>今はホーム画面のアプリとして開いています。この開き方では、iPhoneが許可を覚えません。Safariで開いて、下の設定をしてください。</p><p>1. Safariでこのページを開く<br>2. アドレス欄の横のボタンから「Webサイトの設定」を開く<br>3.「カメラ」を「許可」にする（手拍子を使うなら「マイク」も）</p></details>
@@ -153,5 +155,5 @@ html{background:var(--bg);overflow:hidden;overscroll-behavior:none}html:has(body
 <div id="shelf"></div>
 </div></section>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
-<script src="samples.js?v=22"></script><script src="ocr.js?v=22"></script><script src="export.js?v=22"></script><script src="check.js?v=22"></script><script src="link.js?v=22"></script><script src="app.js?v=22"></script>
+<script src="samples.js?v=22"></script><script src="ocr.js?v=22"></script><script src="export.js?v=22"></script><script src="check.js?v=22"></script><script src="link.js?v=22"></script><script src="app.js?v=23"></script>
 </body></html>
