@@ -6,7 +6,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 
 /* ---------- settings ---------- */
 const maxPx = () => S.light ? Math.min(+S.max, fell.calm ? 2600 : 3000) : +S.max, readPx = () => S.light ? 2000 : 2500;
-const S = { mode: 'book', turn: true, sens: 6, wait: 8, open: true, kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, aim: true, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
+const S = { mode: 'book', turn: true, sens: 6, wait: 8, open: true, desk: '', kshot: 'PageDown', kundo: 'PageUp', pedal: true, voice: false, vgo: 'よし、OK、次、撮って', vundo: '取り消し、やり直し、だめ', vstop: '終わり、ストップ', clap: false, csens: 5, tap: false, aim: true, timer: false, every: 6, pno: true, alarm: true, light: matchMedia('(pointer:coarse)').matches, skip: true, split: true, dewarp: true, finger: true, crop: true, deskew: true, orient: true, rtl: '', color: 'color', bleed: 30, look: 0, crisp: 50, blank: '0.04', max: '3400', lang: 'auto', auto: true, fmt: 'pdf', tpl: '{日付}_{種類}_{題名}', rules: '請求書,御請求 → 経理/請求書\n領収書,レシート,領収証 → 経理/領収書\n見積書,御見積 → 経理/見積書\n納品書 → 経理/納品書\n契約書,覚書 → 契約/契約書\n株式会社,電話,TEL → 連絡先/名刺' };
 try { Object.assign(S, JSON.parse(localStorage.scanSettings || '{}')); } catch {}
 // The old starting strength wiped faint handwriting: move those who never changed it.
 if (!S.look) { S.look = 1; if (+S.bleed === 50) S.bleed = 30; }
@@ -32,12 +32,43 @@ let pages = [], cur = null, orig = false, zoom = false, past = []; const srcs = 
 const page = () => pages.find(p => p.id === cur), isBlank = p => S.skip && p.ink < +S.blank, live = () => pages.filter(p => !p.off);
 const urlOf = b => { if (!urls.has(b)) urls.set(b, URL.createObjectURL(b)); return urls.get(b); };
 const db = new Promise(r => { try { const q = indexedDB.open('scanner', 1); q.onupgradeneeded = () => { q.result.createObjectStore('src'); q.result.createObjectStore('state'); }; q.onsuccess = () => r(q.result); q.onerror = () => r(null); } catch { r(null); } });
-const store = async (s, k, v) => { const d = await db; if (!d) return; try { const o = d.transaction(s, 'readwrite').objectStore(s); v === undefined ? (k === undefined ? o.clear() : o.delete(k)) : o.put(v, k); } catch {} };
+// True once it is really on the disk; false when there is no room.
+const store = async (s, k, v) => { const d = await db; if (!d) return false; return new Promise(r => { try { const t = d.transaction(s, 'readwrite'), o = t.objectStore(s); t.oncomplete = () => r(true); t.onerror = t.onabort = () => r(false); v === undefined ? (k === undefined ? o.clear() : o.delete(k)) : o.put(v, k); } catch { r(false); } }); };
 const load = async (s, k) => { const d = await db; if (!d) return; return new Promise(r => { try { const q = d.transaction(s).objectStore(s).get(k); q.onsuccess = () => r(q.result); q.onerror = () => r(); } catch { r(); } }); };
-const saved = new Map(); let timer; const persist = () => { clearTimeout(timer); timer = setTimeout(() => { beam?.pages(roll(), batch); const held = new Set(); for (const L of [pages, ...past]) for (const p of L) { held.add(p.id); held.add(p.blob); held.add(p.thumb); held.add(srcs.get(p.src)); }
-  for (const p of pages) if (saved.get(p.id) !== p.blob) { saved.set(p.id, p.blob); store('state', 'img:' + p.id, { blob: p.blob, soft: p.soft, thumb: p.thumb }); } store('state', 'pages', pages.map(({ blob, soft, thumb, ...p }) => p));
-  for (const id of [...saved.keys()]) if (!held.has(id)) { saved.delete(id); store('state', 'img:' + id); } for (const [b, u] of urls) if (!held.has(b) && $('pic').src !== u) { URL.revokeObjectURL(u); urls.delete(b); }
-  for (const id of srcs.keys()) if (!pages.some(p => p.src === id) && !past.some(s => s.some(p => p.src === id))) { srcs.delete(id); store('src', id); } }, 400); };
+const saved = new Map(), bare = L => L.map(({ blob, soft, thumb, ...p }) => p); let timer; const persist = () => { clearTimeout(timer); timer = setTimeout(flush, 400); };
+async function flush() {
+  clearTimeout(timer); beam?.pages(roll(), batch); const W = [], held = new Set(); for (const L of [pages, ...past]) for (const p of L) { held.add(p.id); held.add(p.blob); held.add(p.thumb); held.add(srcs.get(p.src)); }
+  for (const p of pages) if (saved.get(p.id) !== p.blob) { saved.set(p.id, p.blob); W.push(store('state', 'img:' + p.id, { blob: p.blob, soft: p.soft, thumb: p.thumb })); } W.push(store('state', 'pages', bare(pages)), store('state', 'book', book));
+  for (const id of [...saved.keys()]) if (!held.has(id)) { saved.delete(id); store('state', 'img:' + id); } for (const [b, u] of urls) if (!held.has(b) && !shelf.some(e => e.thumb === b) && $('pic').src !== u) { URL.revokeObjectURL(u); urls.delete(b); }
+  for (const id of srcs.keys()) if (!pages.some(p => p.src === id) && !past.some(s => s.some(p => p.src === id))) { srcs.delete(id); store('src', id); } return (await Promise.all(W)).every(Boolean);
+}
+
+/* ---------- one scan after another ---------- */
+// book: the scan on the screen. tip: the one new photos go to; the two differ while the switch still waits behind photos being worked on. shelf: the scans put away, their pages stay in the storage only.
+let book = { id: uid(), at: Date.now() }, tip = book, shelf = []; const own = () => pages.filter(p => !p.sample), keepShelf = () => store('state', 'scans', shelf);
+const when = t => { const d = new Date(t); return `${d.getMonth() + 1}月${d.getDate()}日 ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const titleOf = () => { if (book.name) return book.name; const n = docs()[0]?.name || ''; return /^スキャン_/.test(n) ? '' : n; };
+const entry = () => { const L = own(), on = L.filter(p => !p.off); return { ...book, ended: true, title: titleOf(), n: on.length, thumb: (on[0] || L[0]).thumb }; };
+async function putAway() {
+  past = []; quad = qs = retake = picking = null; pages = own(); let ok = await flush(); if (pages.length) { const e = entry(), was = shelf; shelf = [e, ...shelf.filter(q => q.id !== book.id)]; ok = ok && await store('state', 'scan:' + e.id, bare(pages)) && await keepShelf(); if (!ok && await db) { shelf = was; throw new Error('空き容量が足りないため、新しいスキャンを始められません。いらないスキャンを「保存済み」から削除してください'); } if (!/Firefox/.test(navigator.userAgent)) navigator.storage?.persist?.().catch?.(() => {}); }
+  pages = []; cur = null; orig = zoom = false; srcs.clear(); saved.clear(); tiles.clear(); shape.deg = shape.rtl = null; batch = uid();
+}
+function begin() { const b = tip = { id: uid(), at: Date.now() }; return enqueue(async () => { try { await putAway(); book = b; } catch (e) { if (tip === b) tip = book; throw e; } await flush(); draw(); }); }
+async function bring(L) { for (const q of L) if (!q.blob) { const m = await load('state', 'img:' + q.id); if (m) { Object.assign(q, m); saved.set(q.id, q.blob); } } pages = L.filter(q => q.blob); for (const id of new Set(pages.map(q => q.src))) { const b = await load('src', id); if (b) srcs.set(id, b); } cur = pages[0]?.id ?? null; }
+const openScan = id => enqueue(async () => { if (id !== book.id) { const L = await load('state', 'scan:' + id), e = shelf.find(q => q.id === id); if (!L || !e) throw new Error('このスキャンは開けませんでした'); await putAway(); const { title, n, thumb, ...b } = e; if (tip === book) tip = b; book = b; await bring(L); await flush(); } go('page'); draw(); });
+const dropScan = id => id === book.id ? wipe() : enqueue(async () => { const L = await load('state', 'scan:' + id) || []; for (const p of L) { store('state', 'img:' + p.id); store('src', p.src); } shelf = shelf.filter(e => e.id !== id); await keepShelf(); await store('state', 'scan:' + id); draw(); say('スキャンを削除しました'); });
+const wipe = () => enqueue(async () => { const id = book.id, b = { id: uid(), at: Date.now() }; pages = []; past = []; cur = null; quad = qs = null; shelf = shelf.filter(e => e.id !== id); batch = uid(); if (tip === book) tip = b; book = b; if (!shelf.length) { srcs.clear(); saved.clear(); await Promise.all([store('src'), store('state')]); } else store('state', 'scan:' + id); keepShelf(); await flush(); draw(); });
+function drawShelf() {
+  if ($('p-box').hidden || document.activeElement?.closest?.('#shelf input')) return; const L = [...(own().length ? [entry()] : []), ...shelf.filter(e => e.id !== book.id).sort((a, b) => b.at - a.at)];
+  $('shelf').replaceChildren(...L.map(e => el('div', { className: 'doc scan' }, el('img', { src: urlOf(e.thumb), alt: '' }), el('div', {}, el('input', { type: 'text', value: e.title || when(e.at) + 'のスキャン', 'aria-label': 'スキャンの名前', onchange: v => { const n = v.target.value.trim(); if (e.id === book.id) { book.name = n; persist(); } else { const q = shelf.find(q => q.id === e.id); if (q) { q.name = q.title = n; keepShelf(); } } v.target.blur(); drawShelf(); } }), el('p', { className: 'note', textContent: `${when(e.at)}　${e.n}ページ` + (e.id === book.id ? '　表示中' : '') }),
+    el('div', { className: 'row' }, twice('削除', 'もう一度押すと消えます', () => dropScan(e.id)), el('button', { className: 'go', textContent: '開く', onclick: () => openScan(e.id) }))))));
+  if (!L.length) $('shelf').replaceChildren(el('p', { className: 'note', textContent: '保存したスキャンはまだありません。' }));
+}
+// A button that acts only when pressed twice.
+function twice(name, sure, f) { let t = 0; return el('button', { textContent: name, onclick: e => { const b = e.currentTarget; if (Date.now() - t > 4000) { t = Date.now(); b.textContent = sure; setTimeout(() => { b.textContent = name; }, 4000); return; } t = 0; f(); } }); }
+const fresh = () => { retake = null; if (own().length || tip !== book) begin(); else tip.ended = false; startCam(); }, further = () => { tip.ended = false; persist(); startCam(); };
+// Ending the shoot ends the scan: the next photo begins a new one, unless told to go on with this one.
+const finish = () => { if (!retake) { tip.ended = true; persist(); } stopCam(); };
 // Once stored, the photo is used from the device's storage instead of being held in memory.
 const keepSrc = (id, b) => { srcs.set(id, b); store('src', id, b).then(() => load('src', id)).then(f => { if (f?.size === b.size && srcs.get(id) === b) srcs.set(id, f); }); };
 const mark = () => { past.push(pages.map(p => ({ ...p }))); if (past.length > 30) past.shift(); };
@@ -50,7 +81,7 @@ function draw() {
   $('view').className = zoom && !on ? 'zoom' : '';
   if (p && !on) { const b = quad && qs ? qs.b : orig ? srcs.get(p.src) || p.blob : p.blob, u = urlOf(b); if ($('pic').src !== u) $('pic').src = u; $('pic').alt = orig ? '補正前の画像' : '補正後のページ'; }
   $('tags').replaceChildren(...(!p || on ? [] : quad ? [el('span', { textContent: `${qs?.half || 'このページ'}だけを直します。丸を紙の角に合わせてください` })] : orig ? [el('span', { textContent: '補正前' })] : [...(p.off ? [el('span', { className: 'skip', textContent: p.why || '白紙として除外中' })] : []), ...p.notes.map(t => el('span', { textContent: t }))]));
-  const T = $('tools'), b = (t, f, o = {}) => el('button', { textContent: t, onclick: f, ...o }), i = pages.indexOf(p); T.replaceChildren();
+  $('after').hidden = on || starting || !!quad || !!retake || !!picking || !book.ended || tip !== book || !own().length; const T = $('tools'), b = (t, f, o = {}) => el('button', { textContent: t, onclick: f, ...o }), i = pages.indexOf(p); T.replaceChildren();
   if (!on && !starting && retake && retake.id !== cur) retake = null; if (picking !== cur) picking = null;
   if (quad) T.append(b('この範囲で切り出す', applyQuad, { className: 'go' }), b('やめる', () => { quad = qs = null; orig = false; draw(); }));
   else if (p && !on && picking) T.append(b('このページだけ', () => again1(false), { className: 'go' }), b(p.mode === 'book' ? '見開きの両方' : '同じ写真の全部', () => again1(true), { className: 'go' }), b('やめる', () => { picking = null; draw(); }));
@@ -65,7 +96,7 @@ function draw() {
   const x = $('strip').scrollLeft; const kids = $('strip').children; if (kids.length !== items.length || items.some((e, j) => kids[j] !== e)) $('strip').replaceChildren(...items); $('strip').scrollLeft = x; const a = items[i]; if (a) { const s = $('strip'); if (a.offsetLeft < s.scrollLeft || a.offsetLeft + a.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = a.offsetLeft - s.clientWidth / 2; }
   if (document.activeElement !== $('text')) $('text').value = p?.ocr?.text || ''; $('text').disabled = !p; $('text').placeholder = !p || p.ocr ? '読み取れる文字がありませんでした' : p.off ? '除外したページは読み取りません' : p === reading || (depth && !stream) ? '読み取っています…' : stream ? '撮影を終えると、順番に読み取ります' : 'まだ読み取っていません。「全ページを認識」で読み取れます'; $('conf').textContent = p?.ocr ? (p.ocr.by === 'claude' ? 'Claude' : p.ocr.edited ? '修正済み' : '確信度 ' + Math.round(p.ocr.conf) + '%') : ''; $('codes').textContent = p?.code ? 'バーコード：' + p.code : '';
   if (document.activeElement !== $('pno')) $('pno').value = p?.no || ''; $('pno').placeholder = noOf.get(p?.id)?.n ?? '読めていません'; $('pno').disabled = !p; drawChecks(R);
-  drawDocs();
+  drawDocs(); drawShelf();
 }
 const move = d => { mark(); const i = pages.findIndex(p => p.id === cur), [p] = pages.splice(i, 1); pages.splice(i + d, 0, p); draw(); persist(); };
 $('pic').onload = () => { if (quad) placeQuad(); };
@@ -103,7 +134,7 @@ new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 /* ---------- image work ---------- */
 // The worker keeps the memory of the largest picture it has seen. On a phone it is closed after each photo and started again for the next, which gives all of it back.
 let iw = null, seq = 0; const waits = new Map(); function hands() {
-  if (iw) return iw; const w = iw = new Worker('imaging.js?v=21'); w.onmessage = e => { const j = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? j[1](new Error(e.data.error)) : j[0](e.data.pages); }; w.onerror = () => { if (iw === w) iw = null; for (const j of waits.values()) j[1](new Error('画像処理を開始できませんでした')); waits.clear(); }; return w;
+  if (iw) return iw; const w = iw = new Worker('imaging.js?v=22'); w.onmessage = e => { const j = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? j[1](new Error(e.data.error)) : j[0](e.data.pages); }; w.onerror = () => { if (iw === w) iw = null; for (const j of waits.values()) j[1](new Error('画像処理を開始できませんでした')); waits.clear(); }; return w;
 }
 const letGo = () => { if (iw && S.light && !waits.size) { iw.terminate(); iw = null; } };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
@@ -119,7 +150,7 @@ async function turn(p, d) { mark(); const c = turnedTo(await decode(p.blob, 1e5)
 const job = (c, more) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height), id = ++seq; return new Promise((a, b) => { waits.set(id, [a, b]); hands().postMessage({ id, w: c.width, h: c.height, buf: d.data.buffer, ...more }, [d.data.buffer]); }); };
 async function correct(c, mode, q, rtl, half) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
-  const opt = { split: S.split && mode === 'book', dewarp: S.dewarp && (mode === 'book' ? true : mode === 'doc' ? 'soft' : false), multi: mode === 'multi', finger: S.finger, crop: S.crop || mode === 'multi', deskew: S.deskew, rtl: S.rtl === '' ? !!rtl : +S.rtl === 1, color: S.color, bleed: +S.bleed, crisp: +S.crisp, soft: mode !== 'multi' || S.auto, half, quad: q?.map(([x, y]) => [x * c.width, y * c.height]) };
+  const opt = { split: S.split && mode === 'book', dewarp: S.dewarp && (mode === 'book' ? true : mode === 'doc' ? 'soft' : false), multi: mode === 'multi', finger: S.finger, crop: S.crop || mode === 'multi', deskew: S.deskew, rtl: S.rtl === '' ? !!rtl : +S.rtl === 1, color: S.color, desk: S.desk, bleed: +S.bleed, crisp: +S.crisp, soft: mode !== 'multi' || S.auto, half, quad: q?.map(([x, y]) => [x * c.width, y * c.height]) };
   const r = await job(c, { opt }), out = [];
   for (const p of r) { const o = canvasOf(p.w, p.h); o.getContext('2d').putImageData(new ImageData(p.d, p.w, p.h), 0, 0); let soft = null; if (p.soft) { soft = canvasOf(p.w, p.h); const u = new ImageData(p.w, p.h), e = u.data; for (let i = 0, j = 0; i < p.soft.length; i++, j += 4) { e[j] = e[j + 1] = e[j + 2] = p.soft[i]; e[j + 3] = 255; } soft.getContext('2d').putImageData(u, 0, 0); } out.push({ c: o, soft, ink: p.ink, notes: p.notes, nums: p.nums, side: p.side }); } return out;
 }
@@ -168,16 +199,17 @@ async function build(src, blob, mode, meta) {
 }
 // Photos from the camera wait here until their pages are made, so that none is lost if the phone closes the app.
 let todos = []; try { todos = JSON.parse(localStorage.scanTodo || '[]'); } catch {} const noteTodo = () => { try { localStorage.scanTodo = JSON.stringify(todos); } catch {} };
-function todo(id, blob, mode, tries = 0) { if (!todos.includes(id)) todos.push(id); noteTodo(); store('state', 'todo:' + id, { blob, mode, tries }); }
+function todo(id, blob, mode, tries = 0, to = tip.id) { if (!todos.includes(id)) todos.push(id); noteTodo(); store('state', 'todo:' + id, { blob, mode, tries, to }); }
 function done(id) { if (!todos.includes(id)) return; todos = todos.filter(t => t !== id); noteTodo(); store('state', 'todo:' + id); }
 // One more try each: a photo that brought the app down twice is left out.
-async function unfinished() { let n = 0; for (const id of [...todos]) { const t = await load('state', 'todo:' + id); if (!t?.blob || t.tries > 0 || pages.some(p => p.src === id)) { done(id); continue; } n++; add([t.blob], t.mode, { join: true, auto: true, id, tries: 1 }); } return n; }
+// Photos meant for a new scan that had not begun yet begin it now; those of a scan already put away are in it.
+async function unfinished() { let n = 0; const later = [], go = (id, t) => { n++; add([t.blob], t.mode, { join: true, auto: true, id, tries: 1 }); }; for (const id of [...todos]) { const t = await load('state', 'todo:' + id); if (!t?.blob || t.tries > 0 || pages.some(p => p.src === id) || (t.to !== book.id && shelf.some(e => e.id === t.to))) { done(id); continue; } t.to && t.to !== book.id && own().length ? later.push([id, t]) : go(id, t); } if (later.length) { begin(); for (const e of later) go(...e); } return n; }
 function add(blobs, mode, meta = {}) {
   const one = blobs.length; return Promise.all(blobs.map((b, i) => { const id = meta.id || uid(); if (meta.join) todo(id, b, mode, meta.tries); return enqueue(async () => { try {
     if (meta.sample && pages.some(p => !p.sample)) return;
     if (!meta.sample && pages.some(p => p.sample)) { pages = pages.filter(p => !p.sample); past = []; cur = null; }
-    if (one > 1) say(`補正中 ${i + 1}/${one}`); const r = await build(id, b, mode, { ...meta, brk: meta.join ? !pages.length || opened : !i }); if (!meta.sample) mark();
-    if (!r.length) { hint('暗くて読めないため、取り込みませんでした'); return; } if (meta.join) opened = false;
+    if (one > 1) say(`補正中 ${i + 1}/${one}`); const r = await build(id, b, mode, { ...meta, brk: meta.join ? !pages.length : !i }); if (!meta.sample) mark();
+    if (!r.length) { hint('暗くて読めないため、取り込みませんでした'); return; }
     keepSrc(id, b); const k = meta.into ? docOf(meta.into)?.all : null; if (k) { r.forEach(p => { p.brk = false; }); pages.splice(pages.indexOf(k[k.length - 1]) + 1, 0, ...r); } else pages.push(...r); cur = (r.find(p => !p.off) || r[0]).id; orig = false; draw(); persist(); for (const p of r) await readNew(p); alarm();
   } finally { if (meta.join) setTimeout(done, 1500, id); } /* by then the pages are stored */ }); }));
 }
@@ -265,6 +297,7 @@ async function pdfPages(f) { if (!window.pdfjsLib) { await OCR.script(CDN + 'pdf
   const d = await pdfjsLib.getDocument({ data: await f.arrayBuffer(), CMapReaderFactory: CMaps, useWorkerFetch: false, cMapUrl: 'lang/', cMapPacked: true }).promise, out = []; for (let i = 1; i <= d.numPages; i++) { say(`PDFを展開中 ${i}/${d.numPages}`); const p = await d.getPage(i), v = p.getViewport({ scale: 1 }), s = p.getViewport({ scale: Math.min(maxPx(), 2600) / Math.max(v.width, v.height) }), c = canvasOf(s.width, s.height); await p.render({ canvasContext: c.getContext('2d'), viewport: s }).promise; out.push(await jpeg(c, .93)); free(c); } return out; }
 let into = null;
 async function take(files) {
+  if (tip.ended && !into && !(retake && !stream && retake.id === cur) && files.length && own().length) begin();
   const target = into, mode = target ? pages.find(p => p.id === target)?.mode || S.mode : S.mode; into = null; files = [...files]; if (!files.length) return; if (retake && !stream && retake.id === cur && !target && files[0].type.startsWith('image/')) { const t = retake; retake = null; go('page'); draw(); return swap(files[0], t); } const imgs = []; go('page');
   for (const f of files) { try { if (isPdf(f)) { depth++; $('busy').hidden = false; try { imgs.push(...await pdfPages(f)); } finally { depth--; } } else if (f.type.startsWith('video/')) { depth++; $('busy').hidden = false; try { imgs.push(...await fromVideo(f)); } finally { depth--; } } else imgs.push(f); } catch (e) { console.error(e); say(`${f.name} を開けませんでした`, true); $('busy').hidden = true; } }
   if (imgs.length) { await add(imgs, mode, target ? { into: target } : {}); if (target) { const d = docOf(target); if (d) reorder(d); } }
@@ -273,12 +306,12 @@ for (const i of ['file', 'snap']) $(i).onchange = e => { take(e.target.files); e
 for (const t of ['dragover', 'dragleave', 'drop']) document.addEventListener(t, e => { e.preventDefault(); $('drop').className = t === 'dragover' ? 'over' : ''; if (t === 'drop') take(e.dataTransfer.files); });
 document.addEventListener('paste', e => { const f = [...e.clipboardData.files]; if (f.length) take(f); });
 for (const b of document.querySelectorAll('[data-s]')) b.onclick = () => trySample(b.dataset.s);
-async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本は、自分のページを削除してから試せます', true); go('page'); pages = []; past = []; draw(); const f = { book: ['book'], duplex: ['front', 'back'], receipts: ['receipts'] }[k], b = []; for (const n of f) b.push(await Samples[n]()); return add(b, { book: 'book', duplex: 'doc', receipts: 'multi' }[k], { sample: true }); }
+async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本は、自分のページがない時に試せます', true); go('page'); pages = []; past = []; draw(); const f = { book: ['book'], duplex: ['front', 'back'], receipts: ['receipts'] }[k], b = []; for (const n of f) b.push(await Samples[n]()); return add(b, { book: 'book', duplex: 'doc', receipts: 'multi' }[k], { sample: true }); }
 
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=21'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=22'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -330,7 +363,7 @@ function command(text) {
   return best && text.length <= best.end - best.i + 7 ? best : null;
 }
 let rec = null, testing = false, mic = null, clapLoop = 0;
-const act = (cmd, by) => { if (testing || !stream) return; if (cmd === 'stop') return stopCam(); if (cmd === 'undo') return queue.then(drop); trigger(by); };
+const act = (cmd, by) => { if (testing || !stream) return; if (cmd === 'stop') return finish(); if (cmd === 'undo') return queue.then(drop); trigger(by); };
 const say2 = t => { $('heard').textContent = t; };
 function listen(on) {
   if (!on) { const r = rec; rec = null; if (r) { r.onend = null; r.abort(); } return; } if (rec) return;
@@ -364,7 +397,7 @@ function trigger(by) {
 let ew = null, seen = null, drawn = [], aiming = 0;
 function follow() {
   clearTimeout(aiming); if (!stream || !S.aim) { seen = null; drawn = []; $('aim').replaceChildren(); $('aim').classList.remove('on'); return; } const v = $('video'), t = performance.now();
-  if (!ew) { ew = new Worker('imaging.js?v=21'); ew.onerror = () => { ew = null; }; }
+  if (!ew) { ew = new Worker('imaging.js?v=22'); ew.onerror = () => { ew = null; }; }
   if (!v.videoWidth || document.hidden || shooting) { aiming = setTimeout(follow, 200); return; }
   const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = follow.c ??= canvasOf(1, 1), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, W, H); const d = g.getImageData(0, 0, W, H);
   ew.onmessage = e => { const r = e.data.pages; if (r) { seen = { t: performance.now(), r }; paint(); } aiming = setTimeout(follow, Math.max(120, (performance.now() - t) * (depth ? 2 : .5))); };
@@ -424,7 +457,7 @@ let awake = null; async function stay() { if (!stream) { awake?.release().catch(
 const running = on => { try { on ? localStorage.scanRun = Date.now() : localStorage.removeItem('scanRun'); } catch {} };
 const fell = (() => { try { const t = +localStorage.scanRun || 0, F = JSON.parse(localStorage.scanFalls || '[]').filter(x => Date.now() - x < 2592e5), now = Date.now() - t < 12e5; if (now) F.push(Date.now()); localStorage.scanFalls = JSON.stringify(F); localStorage.removeItem('scanRun'); return { now, calm: F.length > 1 }; } catch { return {}; } })();
 addEventListener('pagehide', () => running(false));
-let starting = false, again = false, opened = false; const startCam = async quiet => {
+let starting = false, again = false; const startCam = async quiet => {
   if (stream || starting) return; starting = true;
   const video = { facingMode: { ideal: 'environment' }, width: { ideal: fell.calm ? 2560 : 3840 }, height: { ideal: fell.calm ? 1440 : 2160 } };
   // Camera and microphone in one question instead of two.
@@ -441,7 +474,7 @@ let starting = false, again = false, opened = false; const startCam = async quie
     else m = retake ? retake.n + 'を撮り直します。丸いボタンを押してください' : ask();
     $('aim').classList.toggle('old', s === 'moving' || !seen || t - seen.t > 2500);
     if (t > held) { $('camnote').textContent = m; $('cue').firstChild.textContent = m; }
-    $('camauto').hidden = !!retake; $('camundo').hidden = !!retake; $('camstop').textContent = retake ? 'やめる' : '終える'; $('camn').textContent = retake ? '撮り直し：' + retake.n : new Set(pages.filter(p => !p.sample).map(p => p.src)).size + '枚' + (depth ? `・処理中${depth}` : ''); const told = $('camn').textContent; if (beam) $('camn').append(el('br'), el('small', {}, seers ? 'パソコンに表示中' : stage === 'link' ? 'パソコンとつないでいます' : stage === 'fail' ? 'パソコンにつながりません' : 'パソコンを待っています'));
+    $('camauto').hidden = !!retake; $('camundo').hidden = !!retake; $('camstop').textContent = retake ? 'やめる' : '終える'; $('camn').textContent = retake ? '撮り直し：' + retake.n : (tip !== book || tip.ended ? '新しいスキャン' : new Set(own().map(p => p.src)).size + '枚') + (depth ? `・処理中${depth}` : ''); const told = $('camn').textContent; if (beam) $('camn').append(el('br'), el('small', {}, seers ? 'パソコンに表示中' : stage === 'link' ? 'パソコンとつないでいます' : stage === 'fail' ? 'パソコンにつながりません' : 'パソコンを待っています'));
     beam?.show({ cam: 1, l: seen?.r.spread ? (seen.r.side ? 1 : 0) : null, r: shape.deg, a: S.aim ? drawn.map(({ q, n, mute }) => [n, mute ? 1 : 0, q.map(p => p.map(c => +c.toFixed(3)))]) : [], o: $('aim').classList.contains('old') ? 1 : 0, c: $('cue').firstChild.textContent, n: told, s: shots });
   }, S.light ? 180 : 120); return true;
 };
@@ -462,14 +495,14 @@ let photo = true; async function still(v) {
   if (!photo || !window.ImageCapture?.prototype?.takePhoto || v.videoWidth > 3500) return null; try { const b = await Promise.race([new ImageCapture(stream.getVideoTracks()[0]).takePhoto(), new Promise((_, n) => setTimeout(n, 2500))]), m = await createImageBitmap(b), more = m.width * m.height > v.videoWidth * v.videoHeight * 1.1; m.close(); if (!more) photo = false; return more ? b : null; } catch { photo = false; return null; }
 }
 async function shoot(by) {
-  if (!stream || shooting) return; shooting = true; const v = $('video'); let b = null;
+  if (!stream || shooting) return; shooting = true; if (!retake && tip.ended) begin(); const v = $('video'); let b = null;
   try { const c = await sharpest(v); b = await still(v); b ||= await jpeg(c, .95); free(c);
     $('flash').className = ''; void $('flash').offsetWidth; $('flash').className = 'on'; shots++; running(true); hint('読み取りました'); if (ac) { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = 1400; g.gain.setValueAtTime(.12, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .09); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + .1); }
     if (retake) { const t = retake; stopCam(); go('page'); return swap(b, t); }
     add([b], S.mode, { join: true, auto: by === 'auto' || by === 'timer' });
   } finally { shooting = false; }
 }
-$('camauto').onclick = () => { S.turn = !S.turn; saveS(); showS(); }; $('camstop').onclick = () => stopCam(); $('camundo').onclick = () => queue.then(drop); $('shot').onclick = $('shutter').onclick = e => { e.stopPropagation(); lastShot = { t: performance.now(), by: 'button' }; due = 0; watcher?.took(closeUp($('video'))); shoot(); }; const drop = () => { if (retake) return stopCam(); const p = pages[pages.length - 1]; if (!p || p.sample) return; mark(); pages = pages.filter(q => q.src !== p.src); cur = pages[pages.length - 1]?.id ?? null; draw(); persist(); say('直前の読み取りを取り消しました'); if (stream) hint('取り消しました。もう一度読み取れます'); };
+$('camauto').onclick = () => { S.turn = !S.turn; saveS(); showS(); }; $('camstop').onclick = finish; $('camundo').onclick = () => queue.then(drop); $('shot').onclick = $('shutter').onclick = e => { e.stopPropagation(); lastShot = { t: performance.now(), by: 'button' }; due = 0; watcher?.took(closeUp($('video'))); shoot(); }; const drop = () => { if (retake) return stopCam(); if (tip.ended) return hint('新しいスキャンは、まだ撮っていません'); const p = pages[pages.length - 1]; if (!p || p.sample) return; mark(); pages = pages.filter(q => q.src !== p.src); cur = pages[pages.length - 1]?.id ?? null; draw(); persist(); say('直前の読み取りを取り消しました'); if (stream) hint('取り消しました。もう一度読み取れます'); };
 for (const k of ['shot', 'undo']) $('b-' + k).onclick = e => { learning = 'k' + k; e.target.textContent = 'ペダルを踏んでください'; e.target.blur(); };
 document.addEventListener('keydown', e => {
   if (learning) { e.preventDefault(); if (e.key !== 'Escape') { S[learning] = e.key; saveS(); } learning = null; $('b-shot').textContent = '読み取りペダルを登録'; $('b-undo').textContent = '取り消しペダルを登録'; showS(); return; }
@@ -549,23 +582,23 @@ async function cloud(server, name, data, folder) {
     if (need.some(k => !(k in a))) throw { code: 'form' }; await mcp.callTool(server, 'create_file', a); say(`${name} を ${server} に保存しました`);
   } catch (e) { throw new Error(['server_not_connected', 'server_not_found', 'needs_reauth'].includes(e.code) ? `${server} が未接続です。claude.aiの設定のコネクタで接続してください` : ['approval_required', 'cancelled'].includes(e.code) ? '送信を取りやめました' : ['nofile', 'form'].includes(e.code) ? `この画面から${server}へは直接送れません。「端末に保存」から共有してください` : `${server} に送れませんでした。保存先を確認してからやり直してください`); }
 }
-let armed = 0; $('clear').onclick = e => { if (!pages.length) return; if (Date.now() - armed > 4000) { armed = Date.now(); e.target.textContent = 'もう一度押すと全部消えます'; setTimeout(() => { e.target.textContent = '全ページを削除'; }, 4000); return; } armed = 0; pages = []; past = []; srcs.clear(); cur = null; store('src'); store('state'); saved.clear(); store('state', 'pages', []); batch = uid(); beam?.pages(roll(), batch); draw(); say(summary()); };
+$('clear').replaceWith(Object.assign(twice('全ページを削除', 'もう一度押すと全部消えます', () => pages.length && wipe()), { id: 'clear' })); $('fresh').onclick = $('anew').onclick = fresh; $('further').onclick = further;
 
 /* ---------- tabs and start ---------- */
-function go(t) { document.body.dataset.tab = t; const wide = matchMedia('(min-width:640px)').matches; if (t === 'page' && wide) t = lastPane; if (t !== 'page') lastPane = t; for (const k of ['page', 'in', 'fix', 'text', 'out']) { $('tab-' + k).setAttribute('aria-selected', k === t); if (k !== 'page') $('p-' + k).hidden = k !== t; } if (t !== 'page' && !wide && quad) quad = null; }
-let lastPane = 'in'; for (const k of ['page', 'in', 'fix', 'text', 'out']) $('tab-' + k).onclick = () => { go(k); draw(); };
+function go(t) { document.body.dataset.tab = t; const wide = matchMedia('(min-width:640px)').matches; if (t === 'page' && wide) t = lastPane; if (t !== 'page') lastPane = t; for (const k of ['page', 'in', 'fix', 'text', 'out', 'box']) { $('tab-' + k).setAttribute('aria-selected', k === t); if (k !== 'page') $('p-' + k).hidden = k !== t; } if (t !== 'page' && !wide && quad) quad = null; }
+let lastPane = 'in'; for (const k of ['page', 'in', 'fix', 'text', 'out', 'box']) $('tab-' + k).onclick = () => { go(k); draw(); };
 matchMedia('(min-width:640px)').addEventListener('change', () => go(document.body.dataset.tab));
 self.scanner = { get pages() { return pages; }, docs, checks, idle: () => queue };
 showS(); go('in'); draw();
-(async () => { const p = await load('state', 'pages'); if (p?.length) { for (const q of p) if (!q.blob) { const m = await load('state', 'img:' + q.id); if (m) { Object.assign(q, m); saved.set(q.id, q.blob); } } p.splice(0, p.length, ...p.filter(q => q.blob)); } if (p?.length) { pages = p; for (const id of new Set(p.map(q => q.src))) { const b = await load('src', id); if (b) srcs.set(id, b); } cur = p[0].id; go('page'); draw(); say(summary()); } else say(summary());
+(async () => { const p = await load('state', 'pages'), b = await load('state', 'book'); shelf = await load('state', 'scans') || []; if (p?.length) await bring(p); if (b) book = tip = b; else if (pages.length) book.ended = true; if (pages.length) go('page'); draw(); say(summary());
   // Opening the app is the start signal: the camera comes on at once. What was scanned before stays, and the new pages begin a new document.
-  let on = false; const linked = paired(); if (!linked) cast(); if ((S.open || linked) && navigator.mediaDevices?.getUserMedia) { if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true })); opened = !!pages.length && !fell.now; on = await startCam(true); if (!on) opened = false; }
+  let on = false; const linked = paired(); if (!linked) cast(); if ((S.open || linked) && navigator.mediaDevices?.getUserMedia) { if (document.hidden) await new Promise(r => document.addEventListener('visibilitychange', r, { once: true })); on = await startCam(true); }
   const late = await unfinished(), kept = live().filter(p => !p.sample).length; if (fell.now && (kept || late)) { const t = '途中で閉じましたが、' + (kept ? `${kept}ページは残っています。` : '') + (late ? `撮りかけの${late}枚を読み直します。` : '') + '続きから撮れます'; say(t); if (on) { hint(t); held += 5000; } }
   if (!on && !p && !pages.length && !S.light) trySample('book');
 })();
 // An app on the home screen forgets the camera's permission whenever it is closed; a page in Safari can keep it.
 if (/iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { $('grant').hidden = false; $('grant-app').hidden = !(navigator.standalone || matchMedia('(display-mode:standalone)').matches); }
-$('cam').onclick = () => { if (stream) return stopCam(); retake = null; startCam(); };
+$('cam').onclick = () => { if (stream) return finish(); retake = null; startCam(); };
 // Phones take the camera away while another app is in front: pick up again on return.
 addEventListener('online', () => beam?.wake()); addEventListener('pageshow', e => e.persisted && beam?.wake());
 document.addEventListener('visibilitychange', () => { running(!!stream && !document.hidden); if (document.hidden) return; stay(); beam?.wake(); if (stream) { $('video').play().catch(() => {}); } else if (again) { again = false; startCam(true); } });
