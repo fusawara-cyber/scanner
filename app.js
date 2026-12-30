@@ -133,8 +133,8 @@ new ResizeObserver(() => quad && placeQuad()).observe($('view'));
 
 /* ---------- image work ---------- */
 // The worker keeps the memory of the largest picture it has seen. On a phone it is closed after each photo and started again for the next, which gives all of it back.
-let iw = null, seq = 0; const waits = new Map(); function hands() {
-  if (iw) return iw; const w = iw = new Worker('imaging.js?v=24'); w.onmessage = e => { const j = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? j[1](new Error(e.data.error)) : j[0](e.data.pages); }; w.onerror = () => { if (iw === w) iw = null; for (const j of waits.values()) j[1](new Error('画像処理を開始できませんでした')); waits.clear(); }; return w;
+let iw = null, iw2 = null, seq = 0; const waits = new Map(); function hands(second) {
+  if (second ? iw2 : iw) return second ? iw2 : iw; const w = new Worker('imaging.js?v=25'); if (second) iw2 = w; else iw = w; w.onmessage = e => { const j = waits.get(e.data.id); waits.delete(e.data.id); e.data.error ? j[1](new Error(e.data.error)) : j[0](e.data.pages); }; w.onerror = () => { if (iw === w) iw = null; if (iw2 === w) iw2 = null; for (const j of waits.values()) j[1](new Error('画像処理を開始できませんでした')); waits.clear(); }; return w;
 }
 const letGo = () => { if (iw && S.light && !waits.size) { iw.terminate(); iw = null; } };
 const canvasOf = (w, h) => el('canvas', { width: w, height: h });
@@ -147,18 +147,18 @@ const jpeg = (c, q = .9) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
 async function sheet(c, soft) { const k = 150 / Math.max(c.width, c.height), t = canvasOf(Math.max(1, c.width * k), Math.max(1, c.height * k)); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height); const o = { blob: await jpeg(c), soft: soft ? await jpeg(soft, .88) : null, thumb: await jpeg(t, .8), w: c.width, h: c.height }; free(t, c, soft); return o; }
 function rotated(c, d) { const s = d % 180, o = canvasOf(s ? c.height : c.width, s ? c.width : c.height), g = o.getContext('2d'); g.translate(o.width / 2, o.height / 2); g.rotate(d * Math.PI / 180); g.drawImage(c, -c.width / 2, -c.height / 2); return o; }
 async function turn(p, d) { mark(); const c = turnedTo(await decode(p.blob, 1e5), d), f = p.soft && turnedTo(await decode(p.soft, 1e5), d); Object.assign(p, await sheet(c, f), { spin: ((p.spin || 0) + d) % 360, ocr: null, nums: null, looked: false, tried: false }); draw(); persist(); enqueue(() => readNew(p)); }
-const job = (c, more) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height), id = ++seq; return new Promise((a, b) => { waits.set(id, [a, b]); hands().postMessage({ id, w: c.width, h: c.height, buf: d.data.buffer, ...more }, [d.data.buffer]); }); };
+const job = (c, more, second) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height), id = ++seq; return new Promise((a, b) => { waits.set(id, [a, b]); hands(second).postMessage({ id, w: c.width, h: c.height, buf: d.data.buffer, ...more }, [d.data.buffer]); }); };
 async function correct(c, mode, q, rtl, half) {
-  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height);
   const opt = { split: S.split && mode === 'book', dewarp: S.dewarp && (mode === 'book' ? true : mode === 'doc' ? 'soft' : false), multi: mode === 'multi', finger: S.finger, crop: S.crop || mode === 'multi', deskew: S.deskew, rtl: S.rtl === '' ? !!rtl : +S.rtl === 1, color: S.color, desk: S.desk, bleed: +S.bleed, crisp: +S.crisp, soft: mode !== 'multi' || S.auto, half, quad: q?.map(([x, y]) => [x * c.width, y * c.height]) };
-  const r = await job(c, { opt }), out = [];
+  // A computer has room for two workers: each makes one half of a spread. A phone stays with one, for the sake of its memory.
+  const r = opt.split && !q && !S.light && (navigator.hardwareConcurrency || 4) > 2 ? (await Promise.all([0, 1].map(only => job(c, { opt: { ...opt, only } }, only)))).flat() : await job(c, { opt }), out = [];
   for (const p of r) { const o = canvasOf(p.w, p.h); o.getContext('2d').putImageData(new ImageData(p.d, p.w, p.h), 0, 0); let soft = null; if (p.soft) { soft = canvasOf(p.w, p.h); const u = new ImageData(p.w, p.h), e = u.data; for (let i = 0, j = 0; i < p.soft.length; i++, j += 4) { e[j] = e[j + 1] = e[j + 2] = p.soft[i]; e[j + 3] = 255; } soft.getContext('2d').putImageData(u, 0, 0); } out.push({ c: o, soft, ink: p.ink, notes: p.notes, nums: p.nums, side: p.side }); } return out;
 }
 let queue = Promise.resolve(), depth = 0;
-function enqueue(f) { depth++; $('busy').hidden = false; const r = queue.then(f).catch(e => { console.error(e); say(e.message || '処理できませんでした', true); }).finally(() => { letGo(); if (!--depth) { $('busy').hidden = true; if (!$('status').className) say(summary()); setTimeout(readNext); } }); queue = r; return r; }
+function enqueue(f) { depth++; beam?.ease(true); $('busy').hidden = false; const r = queue.then(f).catch(e => { console.error(e); say(e.message || '処理できませんでした', true); }).finally(() => { letGo(); if (!--depth) { beam?.ease(false); $('busy').hidden = true; if (!$('status').className) say(summary()); setTimeout(readNext); } }); queue = r; return r; }
 const summary = () => { const n = pages.length, o = pages.filter(p => p.off).length; return n ? `${n - o}ページ` + (o ? `・白紙など${o}枚を除外` : '') + (pages.some(p => p.sample) ? '（見本を表示中。取り込むと消えます）' : '') : 'ページはまだありません'; };
 
-let lastWay = null; const shape = { deg: null, rtl: null };
+let lastWay = null; try { lastWay = JSON.parse(localStorage.scanWay || 'null'); } catch {} const shape = { deg: null, rtl: null };
 // Even light and full contrast for a small patch of print, so that a dim picture reads like a scan.
 function evened(c) {
   const g = c.getContext('2d', { willReadFrequently: true }), w = c.width, h = c.height, im = g.getImageData(0, 0, w, h), d = im.data, B = Math.max(16, Math.round(Math.min(w, h) / 14)), W = Math.ceil(w / B), H = Math.ceil(h / B), lo = new Float32Array(W * H), hi = new Float32Array(W * H), y = i => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
@@ -170,7 +170,7 @@ function evened(c) {
 // Which way up is this picture? Judged on its best patch of print.
 async function wayOf(c, look) {
   const [x, y, w, h] = look.box, W = c.width, H = c.height, k = Math.min(2.5, Math.max(0.4, 30 / (look.size * Math.max(W, H)))), t = canvasOf(w * W * k, h * H * k), g = t.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, x * W, y * H, w * W, h * H, 0, 0, t.width, t.height);
-  const f = await OCR.facing(evened(t), look.along, S.lang, S.orient, lastWay, say); free(t); if (f.avg > 52) return lastWay = f; const T = (f.tried || []).map(t => t[2]).sort((a, b) => b - a); return f.avg > 30 && f.avg > (T[1] || 0) * 1.5 ? { ...f, faint: true } : null;
+  const f = await OCR.facing(evened(t), look.along, S.lang, S.orient, lastWay, say); free(t); if (f.avg > 52) { try { localStorage.scanWay = JSON.stringify({ deg: f.deg, code: f.code, avg: f.avg }); } catch {} return lastWay = f; } const T = (f.tried || []).map(t => t[2]).sort((a, b) => b - a); return f.avg > 30 && f.avg > (T[1] || 0) * 1.5 ? { ...f, faint: true } : null;
 }
 // Correct one source image and add its pages; at != null replaces the pages that came from it before.
 async function build(src, blob, mode, meta) {
@@ -311,7 +311,7 @@ async function trySample(k) { if (pages.some(p => !p.sample)) return say('見本
 /* ---------- camera, page-turn detection, pedal ---------- */
 // Watches tiny grey frames: a big movement followed by stillness means a page was turned.
 // Comparing two pages takes a moment, so it runs beside the camera view instead of freezing it.
-const mw = new Worker('match.js?v=24'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
+const mw = new Worker('match.js?v=25'), asked = new Map(); let mseq = 0; mw.onmessage = e => { asked.get(e.data.id)?.(e.data.k); asked.delete(e.data.id); }; mw.onerror = () => { for (const f of asked.values()) f(null); asked.clear(); };
 const samePage = (a, b) => new Promise(r => { const id = ++mseq; asked.set(id, r); mw.postMessage({ id, a, b }); });
 class TurnWatcher {
   constructor() { this.prev = this.last = null; this.peak = 99; this.still = null; this.seen = []; this.level = 0; }
@@ -397,10 +397,11 @@ function trigger(by) {
 let ew = null, seen = null, drawn = [], aiming = 0;
 function follow() {
   clearTimeout(aiming); if (!stream || !S.aim) { seen = null; drawn = []; $('aim').replaceChildren(); $('aim').classList.remove('on'); return; } const v = $('video'), t = performance.now();
-  if (!ew) { ew = new Worker('imaging.js?v=24'); ew.onerror = () => { ew = null; }; }
+  if (!ew) { ew = new Worker('imaging.js?v=25'); ew.onerror = () => { ew = null; }; }
+  if (led) { seen = null; drawn = []; $('aim').replaceChildren(); aiming = setTimeout(follow, 1000); return; } // the Mac does the looking
   if (!v.videoWidth || document.hidden || shooting) { aiming = setTimeout(follow, 200); return; }
   const k = Math.min(1, 900 / Math.max(v.videoWidth, v.videoHeight)), c = follow.c ??= canvasOf(1, 1), W = Math.round(v.videoWidth * k), H = Math.round(v.videoHeight * k); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(v, 0, 0, W, H); const d = g.getImageData(0, 0, W, H);
-  ew.onmessage = e => { const r = e.data.pages; if (r) { seen = { t: performance.now(), r }; paint(); } aiming = setTimeout(follow, Math.max(120, (performance.now() - t) * (depth ? 2 : .5))); };
+  ew.onmessage = e => { const r = e.data.pages; if (r) { seen = { t: performance.now(), r }; paint(); } aiming = setTimeout(follow, Math.max(depth ? 500 : 120, (performance.now() - t) * (depth ? 4 : .5))); };
   ew.postMessage({ id: 0, w: W, h: H, buf: d.data.buffer, aim: { split: S.split && S.mode === 'book', multi: S.mode === 'multi' } }, [d.data.buffer]);
 }
 // Which outline is page 1: as on paper, so it depends on the writing direction and on how the phone is held.
@@ -473,7 +474,7 @@ let far = null, isFar = false, dud = false; // isFar: the running camera is that
 const farSay = t => { $('farst').textContent = t; if (seek) { $('empty').textContent = t; $('camnote').textContent = FAR ? '' : t; } }, FARS = { found: 'iPhoneが見つかりました。つないでいます', linking: 'iPhoneとつないでいます', lost: '通信が切れました。つなぎ直しています', fail: 'iPhoneは見つかりましたが、直接つながりません。「つながらないとき」を見てください' }, FARW = 'iPhoneを待っています。iPhoneでスキャナーを開いてください（画面はロックしません）';
 function farOpen() {
   if (far || !FAR) return; const known = !!code; if (!code) { code = Beam.newCode(); try { localStorage.scanLink = code; } catch {} } const f = far = { known, cam: 0, live: false, s: null, box: null, want: null, p: null, ok: () => f.live && !!f.s && !!f.cam }; $('farcode').textContent = code.match(/.{4}/g).join('-');
-  OCR.script('qrcode.js?v=24').then(() => { const q = qrcode(0, 'M'); q.addData(new URL('./#pair=' + code, location.href.split(/[?#]/)[0]).href); q.make(); $('farqr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); }).catch(() => {});
+  OCR.script('qrcode.js?v=25').then(() => { const q = qrcode(0, 'M'); q.addData(new URL('./#pair=' + code, location.href.split(/[?#]/)[0]).href); q.make(); $('farqr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true, alt: 'iPhoneで読むQRコード' }); }).catch(() => {});
   // The line broke or the phone's camera stopped: wait for it, and go on where it was, also with a page to be taken again.
   const gone = t => { if (!isFar || !stream) return farSay(t); const r = retake; stopCam(); awaitPhone(); retake = r; farSay(t); };
   f.link = Beam.viewer(code, { state(s) { f.live = s === 'live'; $('farhelp').open = s === 'fail'; if (s === 'found' || s === 'linking') return farSay(FARS[s]); if (s !== 'live') { f.cam = 0; f.s = f.box = null; return gone(FARS[s] || FARW); } if (!f.cam) farSay('iPhoneとつながりました。カメラを待っています'); go2(); },
@@ -524,7 +525,7 @@ let starting = false, again = false; const startCam = async (quiet, near) => {
   const v = $('video'); v.srcObject = stream; try { await Promise.race([v.play(), new Promise((_, n) => setTimeout(n, MAC ? 8000 : 6e5))]); } catch (e) { starting = false; if (!isFar) stream?.getTracks().forEach(t => t.stop()); ears?.getTracks().forEach(t => t.stop()); ears = null; stream = v.srcObject = null; if (isFar) { isFar = false; far.s = null; far.link.dark(); awaitPhone(); farSay('つながりましたが、映像が届きません。送り方を変えて試しています'); return false; } if (near) { dud = true; return awaitPhone(); } go('in'); say('カメラの映像を出せませんでした。「カメラを開始」を押してください', true); return false; } starting = false; stream.getTracks()[0].onended = () => { if (isFar) return; again = document.hidden; stopCam(); if (MAC && !again && !S.cam) awaitPhone(); }; try { ac ??= new AudioContext(); } catch {} document.body.classList.add('cam'); $('camtop').hidden = $('shutter').hidden = false; go('page'); $('cam').textContent = 'カメラを停止'; $('cam').className = ''; $('shot').className = 'go'; $('shot').disabled = false; $('live').hidden = false; $('cam').blur(); draw();
   OCR.lean(S.light); running(true); stay(); testing = false; $('vtest').textContent = '声を試す'; watcher = new TurnWatcher(); due = 0; lastShot = { t: 0, by: '' }; shots0 = shots; $('cue').hidden = false; cues(); follow(); cast(); spot(); $('camturn').hidden = !isFar; upright();
   tick = setInterval(() => {
-    if (!v.videoWidth || shooting) return; const turns = S.turn && !retake && !led, clock = S.timer && !retake && !led, t = performance.now(), px = peek(v); let s = watcher.frame(px, t), no = ''; if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (turns || clock) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
+    if (!v.videoWidth || shooting) return; const turns = S.turn && !retake && !led, clock = S.timer && !retake && !led, t = performance.now(), px = led ? null : peek(v); let s = led ? 'waiting' : watcher.frame(px, t), no = ''; if (watcher.checking) s = s === 'moving' ? s : 'settling'; else if (s === 'shoot' && (turns || clock) && watcher.last && !watcher.sure) { const w = watcher; w.verify(closeUp(v)).then(ok => { if (ok && w === watcher) { w.sure = true; w.peak = 98; } }); s = 'settling'; } $('live').firstChild.style.width = watcher.level * 100 + '%'; let m;
     if (s === 'shoot' && (turns || clock) && (no = nothing(px))) { m = no; due = 0; }
     else if (s === 'shoot' && turns) { trigger('auto'); m = '読み取っています'; }
     else if (clock) { due ||= t + S.every * 1000; const left = Math.ceil((due - t) / 1000); if (left > 0) m = `あと${left}秒で読み取ります`; else if (s === 'shoot') { trigger('timer'); m = '読み取っています'; } else if (s === 'waiting') { due = 0; m = 'めくっていないので見送りました'; } else m = '手が止まるのを待っています'; }

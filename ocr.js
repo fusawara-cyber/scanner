@@ -39,7 +39,7 @@ const OCR = (() => {
   let rw = null, broken = 0, rid = 0; const jobs = new Map();
   const greyOf = c => { const d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, c.width, c.height).data, g = new Uint8Array(c.width * c.height); for (let i = 0; i < g.length; i++) g[i] = d[i * 4]; return g; };
   function ask(canvas, vert, note, boxes, soft) {
-    if (!rw) { rw = new Worker('reader.js?v=24', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
+    if (!rw) { rw = new Worker('reader.js?v=25', { type: 'module' }); rw.onmessage = e => { const j = jobs.get(e.data.id); if (!j) return; if (e.data.note) return j.note?.(e.data.note); jobs.delete(e.data.id); e.data.error ? j.no(new Error(e.data.error)) : j.ok(e.data.lines); }; rw.onerror = () => { for (const j of jobs.values()) j.no(new Error('reader')); jobs.clear(); rw = null; }; }
     const ink = soft && soft.width === canvas.width && soft.height === canvas.height ? greyOf(soft).buffer : null, id = ++rid, d = canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, canvas.width, canvas.height); return new Promise((ok, no) => { jobs.set(id, { ok, no, note }); rw.postMessage({ id, w: canvas.width, h: canvas.height, buf: d.data.buffer, vert, boxes, ink }, ink ? [d.data.buffer, ink] : [d.data.buffer]); });
   }
   // Lines that merely wrap belong to one paragraph, also from the foot of one tier to the head of the next. A new one starts indented, after a line that stops short, or in another size.
@@ -120,7 +120,7 @@ const OCR = (() => {
     for (const L of [C, other.filter(keep)]) { for (const [deg, code] of L) {
       const w = await engine(code, note); await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '6' }); const pic = turned(patch, deg, 1300), { data } = await w.recognize(pic); pic.width = pic.height = 0; await w.setParameters({ tessedit_pageseg_mode: code === 'jpn_vert' ? '5' : '3' });
       let s = 0, n = 0; for (const q of data.words) { const k = q.text.trim().length; if (k) { s += Math.max(0, q.confidence) * k; n += k; } } const avg = n > 11 ? s / n : 0; best.tried = [...(best.tried || []), [deg, code, Math.round(avg), n]];
-      if (avg > best.avg) best = { ...best, avg, deg, code }; if (avg > 64) return best;
+      if (avg > best.avg) best = { ...best, avg, deg, code }; if (avg > 64 || (last && avg > 52 && deg === last.deg && code === last.code)) return best; // as the page before, and it reads: held the wrong way, print stays below 35
     } if (best.avg > 68) break; const T = best.tried.map(t => t[2]).sort((a, b) => b - a); if (best.avg > 30 && best.avg > (T[1] || 0) * 1.5) break; } // One way stands out: the others need no further trial.
     return best;
   });
